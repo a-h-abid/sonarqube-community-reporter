@@ -278,7 +278,8 @@ ${hotspots_truncation}$(echo "$report_data" | jq -r --arg envMode "${INCLUDE_RUL
       "### " + ((.key + 1) | tostring) + ". " + (.value.status // "?") +
         (if (.value.status == "REVIEWED" and ((.value.resolution // "") != ""))
          then " (" + .value.resolution + ")" else "" end) +
-        " hotspot\n" +
+        " hotspot" +
+        (if .value.newCode == true then " 🆕 NEW CODE" else "" end) + "\n" +
       "- Risk: " + ((.value.vulnerabilityProbability // "N/A") | escape_md_text) + "\n" +
       "- Component: " + ((.value.component // "") | component_path | escape_md_text) + "\n" +
       "- Line: " + line_display(.value) + "\n" +

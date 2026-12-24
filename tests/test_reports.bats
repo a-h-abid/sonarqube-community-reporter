@@ -1092,9 +1092,39 @@ TPL
   run write_hotspots_csv "$_REPORT_DATA_FILE" "$hotspots_csv"
   [ "$status" -eq 0 ]
 
-  head -1 "$hotspots_csv" | grep -q '"End Line","Risk Why"$'
+  head -1 "$hotspots_csv" | grep -q '"End Line","Risk Why","New Code"$'
 
   rm -f "$hotspots_csv"
+}
+
+@test "write_hotspots_csv: emits New Code flag when hotspots are tagged" {
+  local enriched hotspots_csv
+  enriched=$(mktemp)
+  hotspots_csv=$(mktemp)
+  jq '.hotspots[0] += {newCode: true}' "$_REPORT_DATA_FILE" > "$enriched"
+  run write_hotspots_csv "$enriched" "$hotspots_csv"
+  [ "$status" -eq 0 ]
+  grep '^"HS1",' "$hotspots_csv" | grep -q ',"Yes"$'
+  jq '.hotspots[0] += {newCode: false}' "$_REPORT_DATA_FILE" > "$enriched"
+  write_hotspots_csv "$enriched" "$hotspots_csv"
+  grep '^"HS1",' "$hotspots_csv" | grep -q ',"No"$'
+  # Saved reports from before the tag existed leave the column empty.
+  write_hotspots_csv "$_REPORT_DATA_FILE" "$hotspots_csv"
+  grep '^"HS1",' "$hotspots_csv" | grep -q ',""$'
+  rm -f "$enriched" "$hotspots_csv"
+}
+
+@test "generate reports: mark hotspots raised in the new code period" {
+  local enriched
+  enriched=$(mktemp)
+  jq 'del(.issues[].newCode) | .hotspots[0] += {newCode: true}' "$_REPORT_DATA_FILE" > "$enriched"
+  run generate_html_report "$enriched" "$_OUTPUT_DIR"
+  [ "$status" -eq 0 ]
+  [ "$(grep -o '>NEW CODE</span>' "${lines[-1]}" | wc -l)" -eq 1 ]
+  run generate_md_report "$enriched" "$_OUTPUT_DIR"
+  [ "$status" -eq 0 ]
+  grep -q '^### 1\. TO_REVIEW hotspot 🆕 NEW CODE$' "${lines[-1]}"
+  rm -f "$enriched"
 }
 
 @test "write_hotspots_csv: emits Risk Why from ruleDescription.riskText when enriched" {
