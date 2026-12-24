@@ -29,7 +29,8 @@ _API_SH_LOADED=1
 - Functions return `1` on failure; only `main()` should `exit`.
 - Validate required inputs early and chain critical commands with `|| return 1` or `|| exit 1`.
 - Use `log_info`, `log_ok`, `log_warn`, and `log_error` from `api.sh`; do not use bare `echo` for status messages.
-- Create temp files under the project `tmp/` directory when it is available; if the configured/project temp directory cannot be created or is not writable (for example on a read-only mount), fall back to `${TMPDIR:-/tmp}/sonar-report`, and clean temp files with traps such as `trap 'rm -f "$tmpfile"' RETURN`.
+- Create temp files under the project `tmp/` directory when it is available; if the configured/project temp directory cannot be created or is not writable (for example on a read-only mount), fall back to `${TMPDIR:-/tmp}/sonar-report`, always through `create_temp_file` / `create_temp_dir`. `main()` puts them all in one per-run directory (`init_run_tmp_dir`) that its EXIT trap removes, which is what guarantees cleanup on failure and interruption.
+- `trap 'rm -f "$tmpfile"' RETURN` frees a temp file early. A function that uses it must not end in a bare external command: inside `$(...)` bash execs that command in place of the subshell and the trap never runs. End with `|| return 1` or a builtin.
 
 ## Validation
 
