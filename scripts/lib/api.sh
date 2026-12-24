@@ -120,10 +120,21 @@ create_temp_path() {
 # init_run_tmp_dir — create the directory that holds every temp file of this
 #   run. Call it once from main(), after setting an EXIT trap that calls
 #   cleanup_run_tmp_dir. Sets _RUN_TMP_DIR, which subshells inherit.
+#   A signal that arrives between creating the directory and recording its path
+#   is held back until the EXIT trap can find the directory.
 # ---------------------------------------------------------------------------
 init_run_tmp_dir() {
+  local rc=0
   _RUN_TMP_DIR=""
-  _RUN_TMP_DIR=$(create_temp_dir) || return 1
+  _pending_signal=""
+  trap '_pending_signal=INT' INT
+  trap '_pending_signal=TERM' TERM
+  trap '_pending_signal=HUP' HUP
+  # The subshell ignores the signals, so Ctrl-C cannot kill mktemp half-way.
+  _RUN_TMP_DIR=$(trap '' INT TERM HUP; create_temp_dir) || rc=1
+  trap - INT TERM HUP
+  [[ -n "$_pending_signal" ]] && kill -s "$_pending_signal" "$$"
+  return "$rc"
 }
 
 # ---------------------------------------------------------------------------

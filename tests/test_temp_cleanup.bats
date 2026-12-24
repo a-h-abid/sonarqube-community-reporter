@@ -17,7 +17,8 @@ setup() {
   : > "${WORK}/empty.conf"
 
   export FAKE_FIXTURES="${REPO_ROOT}/tests/fixtures" FAKE_STATE="${WORK}/state"
-  export FAKE_FAIL="" FAKE_BLOCK=""
+  export FAKE_FAIL="" FAKE_BLOCK="" FAKE_SLOW_MKTEMP="" REAL_MKTEMP
+  REAL_MKTEMP=$(command -v mktemp)
   export SONAR_REPORT_TMP_DIR="${WORK}/tmp"
   export SONAR_URL="http://sonar.example.com" SONAR_TOKEN="t" HTTP_RETRIES=0
 
@@ -57,7 +58,21 @@ fi
 if [[ -n "$f" ]]; then cat "${FAKE_FIXTURES}/${f}" > "$out"; else echo '{}' > "$out"; fi
 printf '%s' "$code"
 SH
-  chmod +x "${WORK}/bin/curl"
+  # With FAKE_SLOW_MKTEMP set, hangs after creating the path but before
+  # printing it, again until ${FAKE_STATE}/release exists.
+  cat > "${WORK}/bin/mktemp" <<'SH'
+#!/usr/bin/env bash
+path=$("$REAL_MKTEMP" "$@") || exit 1
+if [[ -n "$FAKE_SLOW_MKTEMP" ]]; then
+  : > "${FAKE_STATE}/blocked.$$"
+  for ((i = 0; i < 200; i++)); do
+    [[ -e "${FAKE_STATE}/release" ]] && break
+    sleep 0.1
+  done
+fi
+echo "$path"
+SH
+  chmod +x "${WORK}/bin/curl" "${WORK}/bin/mktemp"
   PATH="${WORK}/bin:${PATH}"
 
   CMD=(bash "${REPO_ROOT}/scripts/sonar-report.sh" --config "${WORK}/empty.conf"
@@ -124,6 +139,8 @@ interrupt_run() {
   else
     kill -s "$sig" "$RUN_PID"
   fi
+  # A signal during mktemp is held back, so main only exits once it returns.
+  if [[ -n "$FAKE_SLOW_MKTEMP" ]]; then : > "${FAKE_STATE}/release"; fi
   RUN_STATUS=0
   wait "$RUN_PID" || RUN_STATUS=$?
   : > "${FAKE_STATE}/release"
@@ -186,6 +203,20 @@ interrupt_run() {
   export FAKE_BLOCK="measures/"
   interrupt_run TERM main 2 --project-key a,b --concurrency 2
   [ "$RUN_STATUS" -eq 143 ]
+  assert_no_temp_files
+}
+
+@test "temp cleanup: SIGTERM while the run directory is being created leaves nothing behind" {
+  export FAKE_SLOW_MKTEMP=1
+  interrupt_run TERM main 1 --project-key a
+  [ "$RUN_STATUS" -eq 143 ]
+  assert_no_temp_files
+}
+
+@test "temp cleanup: Ctrl-C while the run directory is being created leaves nothing behind" {
+  export FAKE_SLOW_MKTEMP=1
+  interrupt_run INT group 1 --project-key a
+  [ "$RUN_STATUS" -eq 130 ]
   assert_no_temp_files
 }
 
