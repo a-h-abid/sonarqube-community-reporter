@@ -19,7 +19,7 @@ write_summary_csv() {
   local report_data_file="$1"
   local summary_csv="$2"
 
-  jq -r -f "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq/spreadsheet-summary.jq" \
+  jq -r -L "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq" -f "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq/spreadsheet-summary.jq" \
     "$report_data_file" > "$summary_csv" || return 1
 }
 
@@ -51,7 +51,7 @@ write_hotspots_csv() {
 # Portfolio spreadsheet sheet writers (one jq program each).
 # ---------------------------------------------------------------------------
 write_portfolio_summary_csv() {
-  jq -r -f "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq/spreadsheet-portfolio-summary.jq" "$1" > "$2" || return 1
+  jq -r -L "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq" -f "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq/spreadsheet-portfolio-summary.jq" "$1" > "$2" || return 1
 }
 write_portfolio_comparison_csv() {
   jq -r -f "${_REPORT_SPREADSHEET_SCRIPT_DIR}/jq/spreadsheet-portfolio-comparison.jq" "$1" > "$2" || return 1

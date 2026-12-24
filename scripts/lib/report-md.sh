@@ -103,6 +103,16 @@ generate_md_report() {
   local filepath="${output_dir}/${filename}"
   mkdir -p "$output_dir"
 
+  # Notes for detail lists cut off by the fetch cap ("" when complete).
+  local issues_truncation hotspots_truncation
+  issues_truncation=$(jq -r -L "${_REPORT_MD_SCRIPT_DIR}/jq" \
+    'include "truncation"; issues_truncation_note | truncation_md' "$report_data_file") || return 1
+  hotspots_truncation=$(jq -r -L "${_REPORT_MD_SCRIPT_DIR}/jq" \
+    'include "truncation"; hotspots_truncation_note | truncation_md' "$report_data_file") || return 1
+  # Command substitution strips the trailing blank line that ends the quote.
+  [[ -n "$issues_truncation" ]] && issues_truncation+=$'\n\n'
+  [[ -n "$hotspots_truncation" ]] && hotspots_truncation+=$'\n\n'
+
   cat > "$filepath" <<MARKDOWN
 # SonarQube Analysis Report
 
@@ -242,7 +252,7 @@ $(jq -r -f "${_REPORT_MD_SCRIPT_DIR}/jq/md-trend.jq" "$report_data_file")
 
 ## Security Hotspots Details
 
-$(echo "$report_data" | jq -r --arg envMode "${INCLUDE_RULE_DESCRIPTIONS:-}" '
+${hotspots_truncation}$(echo "$report_data" | jq -r --arg envMode "${INCLUDE_RULE_DESCRIPTIONS:-}" '
   (.metadata.enrichment.ruleDescriptions // $envMode // "") as $mode |
   def escape_md_text:
     gsub("<"; "&lt;") | gsub(">"; "&gt;");
@@ -290,7 +300,7 @@ $(echo "$report_data" | jq -r --arg envMode "${INCLUDE_RULE_DESCRIPTIONS:-}" '
 
 ## Issues Details
 
-$(echo "$report_data" | jq -r '
+${issues_truncation}$(echo "$report_data" | jq -r '
   if (.metadata.filtersApplied // null) != null then
     .metadata.filtersApplied as $f |
     "> ⚠️ **Filters applied:** " +
@@ -362,7 +372,7 @@ generate_md_portfolio_report() {
   local filepath="${output_dir}/portfolio_${timestamp}.md"
   mkdir -p "$output_dir"
 
-  jq -r -f "${_REPORT_MD_SCRIPT_DIR}/jq/md-portfolio.jq" "$report_data_file" > "$filepath" || {
+  jq -r -L "${_REPORT_MD_SCRIPT_DIR}/jq" -f "${_REPORT_MD_SCRIPT_DIR}/jq/md-portfolio.jq" "$report_data_file" > "$filepath" || {
     log_error "Failed to generate portfolio Markdown report"
     return 1
   }

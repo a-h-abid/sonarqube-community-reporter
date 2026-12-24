@@ -404,7 +404,7 @@
     .resolution-safe { background: #e0f7fa; color: #00695c; }
     .resolution-acknowledged { background: #fff3e0; color: #8a4500; }
 
-    /* Filters-applied note */
+    /* Filters-applied and truncated-list notes */
     .filters-note {
       background: #fff8e1;
       border: 1px solid #ffe082;

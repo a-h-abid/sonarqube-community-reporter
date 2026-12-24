@@ -356,6 +356,21 @@ Example — show only the 10 most severe bugs and vulnerabilities at MAJOR or ab
 
 **Scope.** Filters apply to issues only — **security hotspots are never filtered** (they have no severity/type). Summary counts (totals by type and severity) always reflect the **full project**; only the detail lists shrink. When any filter is active, every format renders a "filters applied" note so readers know the detail is a subset, and the SARIF run records a machine-readable `filtersApplied` property.
 
+### Truncated Lists (10,000-result cap)
+
+The tool fetches at most 10,000 issues, which is the most SonarQube returns for one issue search, and at most 10,000 hotspots per review state. On very large projects those lists can be incomplete. Issues are fetched by severity, so the missing ones are the least severe. Summary counts are still correct.
+
+When a list is cut off, the reports say so:
+
+| Format | Where |
+|--------|-------|
+| Markdown, HTML, PDF | A note above the affected list (per project in a portfolio) |
+| CSV, XLSX, ODS | `Issue List Truncated` / `Hotspot List Truncated` rows in the summary |
+| JSON | `metadata.truncation.issues` / `.hotspots`, each with `fetched` and `total` |
+| SARIF | The run's `truncation` property |
+
+Display filters only see the fetched issues, and `--compare-with` can miscount new and fixed issues when either report's list was truncated; the note says so in both cases. Custom HTML templates show the notes through `{{FILTERS_NOTE}}` and `{{HOTSPOTS_TABLE}}`. Report JSON saved before this was added carries no truncation record, so replaying it with `--dry-run` shows no note.
+
 ## Portfolio / Multi-Project Aggregation
 
 Pass more than one project key — either by repeating `--project-key` or with a comma-separated list — to produce a single **portfolio** report that rolls every project up together:

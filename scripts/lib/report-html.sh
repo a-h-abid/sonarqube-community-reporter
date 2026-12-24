@@ -231,6 +231,14 @@ generate_html_report() {
       " issues. Summary counts reflect the full project.</div>"
     else "" end') || return 1
 
+  # Truncated-list notes. They travel inside existing blocks (rather than new
+  # placeholders) so custom templates show them without being edited.
+  local issues_truncation hotspots_truncation
+  issues_truncation=$(jq -r -L "${_REPORT_HTML_SCRIPT_DIR}/jq" \
+    'include "truncation"; issues_truncation_note | truncation_html' "$report_data_file") || return 1
+  hotspots_truncation=$(jq -r -L "${_REPORT_HTML_SCRIPT_DIR}/jq" \
+    'include "truncation"; hotspots_truncation_note | truncation_html' "$report_data_file") || return 1
+
   # --- Build HTML by filling the template placeholders ---
   # html_render_dir holds the placeholder maps and the rendered page. The name
   # is deliberately specific: bash RETURN traps are shell-wide, so the guard
@@ -283,12 +291,12 @@ generate_html_report() {
   # Multiline HTML blocks (already escaped by the jq programs that build them).
   # The last three are empty when their feature is disabled.
   _html_write_block "$html_render_dir" QG_CONDITIONS_TABLE "$qg_conditions_table" || return 1
-  _html_write_block "$html_render_dir" HOTSPOTS_TABLE "$hotspots_table" || return 1
+  _html_write_block "$html_render_dir" HOTSPOTS_TABLE "${hotspots_truncation}${hotspots_table}" || return 1
   _html_write_block "$html_render_dir" ISSUES_TABLE "$issues_table" || return 1
   _html_write_block "$html_render_dir" QUALITY_GATE_NAME_ROW "$qg_name_row" || return 1
   _html_write_block "$html_render_dir" QUALITY_PROFILES_SECTION "$quality_profiles_section" || return 1
   _html_write_block "$html_render_dir" TREND_SECTION "$trend_section" || return 1
-  _html_write_block "$html_render_dir" FILTERS_NOTE "$filters_note" || return 1
+  _html_write_block "$html_render_dir" FILTERS_NOTE "${issues_truncation}${filters_note}" || return 1
 
   _html_render_template "$tpl_file" "$html_render_dir" "${html_render_dir}/report.html" || return 1
 
@@ -378,7 +386,7 @@ generate_html_portfolio_report() {
   local worst_table comparison_table project_sections
   worst_table=$(echo "$report_data" | jq -r -f "${_REPORT_HTML_SCRIPT_DIR}/jq/html-portfolio-worst.jq") || return 1
   comparison_table=$(echo "$report_data" | jq -r -f "${_REPORT_HTML_SCRIPT_DIR}/jq/html-portfolio-comparison.jq") || return 1
-  project_sections=$(echo "$report_data" | jq -r -f "${_REPORT_HTML_SCRIPT_DIR}/jq/html-portfolio-projects.jq") || return 1
+  project_sections=$(echo "$report_data" | jq -r -L "${_REPORT_HTML_SCRIPT_DIR}/jq" -f "${_REPORT_HTML_SCRIPT_DIR}/jq/html-portfolio-projects.jq") || return 1
 
   # --- Fill the template placeholders (see generate_html_report) ---
   local html_render_dir

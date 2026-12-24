@@ -160,7 +160,9 @@ def build_run($root):
        + (if $branch != ""       then { branch: $branch } else {} end)
        + (if $organization != "" then { organization: $organization } else {} end)
        + (if ($root.metadata.filtersApplied // null) != null
-          then { filtersApplied: $root.metadata.filtersApplied } else {} end)),
+          then { filtersApplied: $root.metadata.filtersApplied } else {} end)
+       + (if ($root.metadata.truncation // null) != null
+          then { truncation: $root.metadata.truncation } else {} end)),
     results: $results
   };
 

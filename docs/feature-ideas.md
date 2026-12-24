@@ -98,16 +98,14 @@ Already done and therefore not listed: HTTP retries/timeouts and bounded concurr
 
 **What.** Detect when a project has more open issues than SonarQube will return, and fetch them anyway.
 
-**Why.** `issues/search` returns at most 10,000 results. The tool pages 20 × 500 and then logs a "max pages" warning, but the report itself gives no sign that the issue list is incomplete. Summary counts stay correct (they come from facets); only the detail list is cut.
+**Why.** `issues/search` returns at most 10,000 results. The tool pages 20 × 500, and every report format now notes when the issue or hotspot list was cut off (see [Truncated Lists](usage.md#truncated-lists-10000-result-cap)). Summary counts stay correct (they come from facets), but the missing issues are still not fetched.
 
 **Approach.**
-- Compare the reported total with what was fetched.
 - When over the cap, split the query into slices that each stay under it (by severity, then type, then directory or creation-date range) and merge the results.
-- At minimum, stamp the report with a visible "issue list truncated at 10,000" note, the same way display filters are announced.
 
 **To check.**
 - The simplest slicing key that reliably keeps each slice under the cap on very large projects.
-- Runtime and memory for 50k+ issues in bash/jq; may need a hard `--max-issues-fetched` limit.
+- Runtime and memory for 50k+ issues in bash/jq; may need a hard `--max-issues-fetched` limit. Rendering costs more than fetching: against a local mock server, 25,000 issues took roughly 11 s to fetch, 34 s to render as Markdown and 88 s as HTML.
 
 ## 6. Issue ageing and ownership
 

@@ -3,6 +3,7 @@
 # portfolio: each project's quality gate plus compact issue and hotspot tables.
 # Input: a portfolio report object. Output: HTML section markup (jq -r).
 # ==============================================================================
+include "truncation";
 def esc: (. // "") | tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
 # Reduce a value to characters that are safe inside a class attribute.
 def css_token: tostring | gsub("[^A-Za-z0-9_-]"; "");
@@ -25,6 +26,7 @@ def line_display(v):
     + "<span class=\"qg-pill " + ((.qualityGate.status // "UNKNOWN") | gate_class) + "\">"
     + ((.qualityGate.status // "UNKNOWN") | esc) + "</span></h3>"
     + "<h4>Issues</h4>"
+    + (issues_truncation_note | truncation_html)
     + (if ((.issues // []) | length) > 0 then
         "<div class=\"table-shell\"><table><thead><tr>"
         + "<th>Severity</th><th>Type</th><th>Component</th><th>Line</th><th>Rule</th><th>Message</th>"
@@ -40,6 +42,7 @@ def line_display(v):
         + "</tbody></table></div>"
       else "<p><em>No open issues found.</em></p>" end)
     + "<h4>Security Hotspots</h4>"
+    + (hotspots_truncation_note | truncation_html)
     + (if ((.hotspots // []) | length) > 0 then
         "<div class=\"table-shell\"><table><thead><tr>"
         + "<th>Status</th><th>Risk</th><th>Component</th><th>Line</th><th>Rule</th><th>Message</th>"
