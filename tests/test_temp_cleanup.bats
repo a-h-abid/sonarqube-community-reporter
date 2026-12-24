@@ -88,7 +88,21 @@ wait_until() {
 }
 
 blocked_workers() { [[ "$(find "$FAKE_STATE" -name 'blocked.*' | wc -l)" -ge "$1" ]]; }
-group_gone() { ! kill -0 -- "-${RUN_PID}" 2>/dev/null; }
+
+# group_gone — no live process is left in the run's process group. Zombies do
+# not count: PID 1 of a CI job container may never reap them.
+group_gone() {
+  if [[ ! -r /proc/self/stat ]]; then
+    ! kill -0 -- "-${RUN_PID}" 2>/dev/null
+    return
+  fi
+  # After "pid (name) " the fields are: state, parent pid, process group.
+  # cat tolerates processes that exit while it reads.
+  local live
+  live=$({ cat /proc/[0-9]*/stat 2>/dev/null || true; } \
+    | awk -v pgrp="$RUN_PID" '{ sub(/^.*\) /, "") } $3 == pgrp && $1 != "Z" { n++ } END { print n + 0 }')
+  [[ "$live" -eq 0 ]]
+}
 
 # interrupt_run <signal> <main|group> <blocked_workers> [args...]
 #   Starts a run in its own process group, waits until its API calls hang,
@@ -178,11 +192,14 @@ interrupt_run() {
 @test "sonar_api_paginated: frees its page file without help from the run directory" {
   # A separate bash: bats sets traps of its own, which switch off the exec
   # optimisation that used to skip the RETURN trap.
-  # shellcheck disable=SC2016
-  run bash -c 'source "$1"; x=$(sonar_api_paginated "issues/search" ".issues" 1); jq length <<< "$x"' \
-    _ "${REPO_ROOT}/scripts/lib/api.sh"
-  [ "$status" -eq 0 ]
-  [ "$output" = "2" ]
+  # It is a script file rather than "bash -c", which kcov cannot trace.
+  cat > "${WORK}/paginate.sh" <<'SH'
+source "$1"
+items=$(sonar_api_paginated "issues/search" ".issues" 1)
+jq length <<< "$items" > "$2"
+SH
+  bash "${WORK}/paginate.sh" "${REPO_ROOT}/scripts/lib/api.sh" "${WORK}/count"
+  [ "$(cat "${WORK}/count")" = "2" ]
   assert_no_temp_files
 }
 
