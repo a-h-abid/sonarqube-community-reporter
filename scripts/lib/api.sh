@@ -81,6 +81,18 @@ create_temp_path() {
       ;;
   esac
 
+  # During a run every temp path lives in the run directory. There is no
+  # fallback on purpose: once that directory is gone the run is over, and a
+  # worker that is still finishing must not leave a new file elsewhere.
+  if [[ -n "${_RUN_TMP_DIR:-}" ]]; then
+    if [[ "$temp_kind" == "dir" ]]; then
+      mktemp -d "${_RUN_TMP_DIR}/sonar-report.XXXXXX" || return 1
+    else
+      mktemp "${_RUN_TMP_DIR}/sonar-report.XXXXXX" || return 1
+    fi
+    return 0
+  fi
+
   local preferred_tmp_dir="${SONAR_REPORT_TMP_DIR:-${_API_PROJECT_ROOT}/tmp}"
   local tmp_path
   if mkdir -p "$preferred_tmp_dir" 2>/dev/null && [[ -w "$preferred_tmp_dir" ]]; then
@@ -102,6 +114,41 @@ create_temp_path() {
   else
     mktemp "${tmp_dir}/sonar-report.XXXXXX"
   fi
+}
+
+# ---------------------------------------------------------------------------
+# init_run_tmp_dir — create the directory that holds every temp file of this
+#   run. Call it once from main(), after setting an EXIT trap that calls
+#   cleanup_run_tmp_dir. Sets _RUN_TMP_DIR, which subshells inherit.
+#   A signal that arrives between creating the directory and recording its path
+#   is held back until the EXIT trap can find the directory.
+# ---------------------------------------------------------------------------
+init_run_tmp_dir() {
+  local rc=0
+  _RUN_TMP_DIR=""
+  _pending_signal=""
+  trap '_pending_signal=INT' INT
+  trap '_pending_signal=TERM' TERM
+  trap '_pending_signal=HUP' HUP
+  # The subshell ignores the signals, so Ctrl-C cannot kill mktemp half-way.
+  _RUN_TMP_DIR=$(trap '' INT TERM HUP; create_temp_dir) || rc=1
+  trap - INT TERM HUP
+  [[ -n "$_pending_signal" ]] && kill -s "$_pending_signal" "$$"
+  return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# cleanup_run_tmp_dir — remove the run directory. Always succeeds, so cleanup
+#   never changes the exit status of the run.
+#   The directory is renamed first: workers that outlive an interrupted main
+#   process then cannot add files to it while rm is walking it.
+# ---------------------------------------------------------------------------
+cleanup_run_tmp_dir() {
+  [[ -n "${_RUN_TMP_DIR:-}" ]] || return 0
+  local doomed="${_RUN_TMP_DIR}.done"
+  mv "$_RUN_TMP_DIR" "$doomed" 2>/dev/null || doomed="$_RUN_TMP_DIR"
+  rm -rf "$doomed" || log_warn "Could not remove temp directory: ${doomed}"
+  _RUN_TMP_DIR=""
 }
 
 create_temp_file() {
@@ -373,7 +420,9 @@ sonar_api_paginated() {
   done
 
   # Merge all page arrays into a single flat array
-  jq -s 'add // []' "$tmp_pages"
+  # "|| return 1" is required: as a bare last command, bash would exec jq in
+  # place of the $(...) subshell and the RETURN trap above would never run.
+  jq -s 'add // []' "$tmp_pages" || return 1
 }
 
 # ---------------------------------------------------------------------------

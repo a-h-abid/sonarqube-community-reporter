@@ -558,7 +558,8 @@ enrich_issue_objects() {
     # kcov-skip-end
   done < <(echo "$issues_json" | jq -c '.[]')
 
-  jq -s '.' "$tmp_out"
+  # "|| return 1" keeps the RETURN trap working (see sonar_api_paginated).
+  jq -s '.' "$tmp_out" || return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -654,5 +655,6 @@ enrich_hotspot_objects() {
     # kcov-skip-end
   done < <(echo "$hotspots_json" | jq -c '.[]')
 
-  jq -s '.' "$tmp_out"
+  # "|| return 1" keeps the RETURN trap working (see sonar_api_paginated).
+  jq -s '.' "$tmp_out" || return 1
 }

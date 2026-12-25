@@ -786,6 +786,22 @@ main() {
   fi
   echo ""
 
+  # Every temp file of the run lives in one directory, removed by this EXIT
+  # trap on success, failure and interruption alike.
+  # These are globals, not locals: when errexit ends the run, bash unwinds the
+  # function scope before the EXIT trap fires, and locals would be gone.
+  # _generating_format is set while a report format is being generated, so an
+  # abort inside a generator is reported with the format it happened in.
+  _generating_format=""
+  _main_exit_status=0
+  trap '_main_exit_status=$?
+        cleanup_run_tmp_dir
+        if [[ "$_main_exit_status" -ne 0 ]] && [[ -n "${_generating_format:-}" ]]; then
+          log_error "Failed to generate ${_generating_format^^} report"
+        fi
+        true' EXIT
+  init_run_tmp_dir || { log_error "Failed to create a temp directory"; exit 1; }
+
   # --- Step 1: Check connectivity (skipped in dry-run mode) ---
   if [[ -z "$DRY_RUN_FILE" ]]; then
     check_connectivity || exit 1
@@ -800,25 +816,6 @@ main() {
 
   # --- Step 3: Fetch all metrics (or reuse dry-run file) ---
   local report_data_file
-  # Temp files we own and must clean up. The dry-run input file is never owned,
-  # so it is never deleted; the filter step (below) may create a second temp.
-  # These are globals, not locals: when errexit ends the run, bash unwinds the
-  # function scope before the EXIT trap fires, and locals would be gone.
-  _owned_report_data_file=""
-  _filtered_report_data_file=""
-  _trend_report_data_file=""
-  # Set while a report format is being generated, so an abort inside a
-  # generator is reported with the format it happened in.
-  _generating_format=""
-  _main_exit_status=0
-  trap '_main_exit_status=$?
-        [[ -n "${_owned_report_data_file:-}" ]] && rm -f "$_owned_report_data_file"
-        [[ -n "${_filtered_report_data_file:-}" ]] && rm -f "$_filtered_report_data_file"
-        [[ -n "${_trend_report_data_file:-}" ]] && rm -f "$_trend_report_data_file"
-        if [[ "$_main_exit_status" -ne 0 ]] && [[ -n "${_generating_format:-}" ]]; then
-          log_error "Failed to generate ${_generating_format^^} report"
-        fi
-        true' EXIT
 
   if [[ -n "$DRY_RUN_FILE" ]]; then
     report_data_file="$DRY_RUN_FILE"
@@ -832,7 +829,6 @@ main() {
     # variables and passing it as function arguments (which degrades with
     # large issue sets).
     report_data_file=$(create_temp_file)
-    _owned_report_data_file="$report_data_file"
 
     if [[ "$portfolio_mode" == "true" ]]; then
       # Portfolio: fetch + filter each project, then roll up. Per-project display
@@ -866,7 +862,6 @@ main() {
         log_error "Failed to compute trend against ${COMPARE_WITH}"
         exit 1
       }
-      _trend_report_data_file="$trend_file"
       report_data_file="$trend_file"
       log_trend_summary "$report_data_file"
       echo ""
@@ -887,7 +882,6 @@ main() {
       exit 1
     }
     if [[ "$filtered_file" != "$report_data_file" ]]; then
-      _filtered_report_data_file="$filtered_file"
       report_data_file="$filtered_file"
     fi
     local _shown _before
