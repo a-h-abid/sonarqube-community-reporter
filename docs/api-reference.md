@@ -13,7 +13,7 @@ This tool uses the following SonarQube Web API endpoints:
 | `GET /api/qualitygates/project_status` | Quality gate result |
 | `GET /api/measures/component` | Project metrics/measures |
 | `GET /api/issues/search` | Issues with facets |
-| `GET /api/hotspots/search` | Security hotspots |
+| `GET /api/hotspots/search` | Security hotspots. Sends both `project` (10.2+, the only name accepted from 26.10) and the older `projectKey` |
 | `GET /api/rules/show` | Rule descriptions (only when `--include-rule-descriptions` is set) |
 | `GET /api/hotspots/show` | Hotspot rule descriptions (only when `--include-rule-descriptions` is set) |
 | `GET /api/sources/raw` | Source code for affected lines (only when `--include-code-snippets` is set) |
