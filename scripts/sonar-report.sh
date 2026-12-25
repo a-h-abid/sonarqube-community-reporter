@@ -344,6 +344,9 @@ parse_args() {
       --http-timeout=*)         HTTP_TIMEOUT="${1#*=}";      shift   ;;
       -h|--help)         show_help ;;
       *)
+        # Never print the value: "--token=..." must not end up in the log.
+        [[ "$1" == *=* ]] && \
+          usage_error "Unknown option: ${1%%=*}=... (separate the option and its value with a space)"
         usage_error "Unknown option: $1"
         ;;
     esac

@@ -798,3 +798,53 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"SonarCloud"* ]]
 }
+
+# ===========================================================================
+# uri_encode / curl_config_entry
+# ===========================================================================
+
+@test "uri_encode: encodes characters that would change the request" {
+  run uri_encode 'feature/#12-a&b+c d'
+  [ "$status" -eq 0 ]
+  [ "$output" = 'feature%2F%2312-a%26b%2Bc%20d' ]
+}
+
+@test "curl_config_entry: real curl reads back exactly the given value" {
+  type -P curl > /dev/null || skip "curl is not installed"
+  # A file:// URL with quotes and backslashes only resolves when the escaping
+  # matches what curl's own config parser undoes.
+  local dir="${BATS_TEST_TMPDIR}/cfg"
+  mkdir -p "$dir"
+  local name='we"ird\name'
+  printf 'found' > "${dir}/${name}"
+  run command curl -s --config <(curl_config_entry url "file://${dir}/we\"ird%5Cname")
+  [ "$output" = "found" ]
+  run command curl -s --config <(curl_config_entry output "${dir}/out\\\"put") "file://${dir}/we%22ird%5Cname"
+  [ "$status" -eq 0 ]
+  [ -f "${dir}/out\\\"put" ]
+}
+
+@test "curl_config_entry: a newline in the value cannot add another option" {
+  run curl_config_entry header $'Authorization: x\noutput = "/tmp/evil"'
+  [ "${#lines[@]}" -eq 1 ]
+  [ "$output" = 'header = "Authorization: x\noutput = \"/tmp/evil\""' ]
+}
+
+@test "sonar_api_get: sends the token without exposing it in curl's arguments" {
+  export _ARGS_FILE="${BATS_TEST_TMPDIR}/args" _CFG_FILE="${BATS_TEST_TMPDIR}/cfg"
+  curl() {
+    printf '%s\n' "$@" > "$_ARGS_FILE"
+    while [[ $# -gt 0 ]]; do
+      [[ "$1" == "--config" ]] && cat "$2" > "$_CFG_FILE"
+      shift
+    done
+    printf '200'
+  }
+  export -f curl
+  export SONAR_TOKEN="squ_secret123"
+
+  run sonar_api_get "system/status"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$_ARGS_FILE")" != *"squ_secret123"* ]]
+  [ "$(cat "$_CFG_FILE")" = 'header = "Authorization: Bearer squ_secret123"' ]
+}

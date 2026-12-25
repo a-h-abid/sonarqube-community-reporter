@@ -13,6 +13,17 @@ _NOTIFY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_NOTIFY_SCRIPT_DIR}/api.sh"
 
 # ---------------------------------------------------------------------------
+# _webhook_host <url>
+#   Host part of a webhook URL, for log messages. The rest of the URL is a
+#   credential: whoever has it can post to the channel.
+# ---------------------------------------------------------------------------
+_webhook_host() {
+  local host="${1#*://}"
+  host="${host%%[/?#]*}"
+  echo "${host##*@}"
+}
+
+# ---------------------------------------------------------------------------
 # send_webhook_notification <webhook_url> <report_data_file> [<file>...]
 #   Posts a JSON summary payload to the given webhook URL.
 #   Compatible with Slack Incoming Webhooks, Teams Incoming Webhooks, and any
@@ -106,8 +117,8 @@ send_webhook_notification() {
     --max-time "$(http_setting "${HTTP_TIMEOUT:-}" 120)" \
     -H "Content-Type: application/json" \
     -d "$payload" \
-    "$webhook_url") || {
-    log_error "Failed to reach webhook URL: ${webhook_url}"
+    --config <(curl_config_entry url "$webhook_url")) || {
+    log_error "Failed to reach webhook at $(_webhook_host "$webhook_url")"
     return 1
   }
 

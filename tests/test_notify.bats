@@ -195,5 +195,31 @@ teardown() {
   export -f curl
   run send_webhook_notification "https://hooks.example.com/test" "$_REPORT_DATA_FILE"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Failed to reach webhook URL"* ]]
+  [[ "$output" == *"Failed to reach webhook at hooks.example.com"* ]]
+}
+
+@test "send_webhook_notification: keeps the webhook URL out of curl's arguments" {
+  export _ARGS_FILE="${BATS_TEST_TMPDIR}/args" _CFG_FILE="${BATS_TEST_TMPDIR}/cfg"
+  curl() {
+    printf '%s\n' "$@" > "$_ARGS_FILE"
+    while [[ $# -gt 0 ]]; do
+      [[ "$1" == "--config" ]] && cat "$2" > "$_CFG_FILE"
+      shift
+    done
+    printf '200'
+  }
+  export -f curl
+  run send_webhook_notification "https://hooks.example.com/T1/s3cret" "$_REPORT_DATA_FILE"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$_ARGS_FILE")" != *"s3cret"* ]]
+  [ "$(cat "$_CFG_FILE")" = 'url = "https://hooks.example.com/T1/s3cret"' ]
+}
+
+@test "send_webhook_notification: a failure logs only the webhook host" {
+  curl() { return 7; }
+  export -f curl
+  run send_webhook_notification "https://user:pw@hooks.example.com:8443/T1/s3cret?k=v" "$_REPORT_DATA_FILE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Failed to reach webhook at hooks.example.com:8443"* ]]
+  [[ "$output" != *"s3cret"* && "$output" != *"user:pw"* ]]
 }

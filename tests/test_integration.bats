@@ -222,7 +222,7 @@ teardown() {
 @test "main: rejects the unsupported --flag=value spelling instead of exiting 0" {
   PATH="$PRESENT" run main --dry-run "$FIXTURE" --formats=json --output-dir "$OUT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown option: --formats=json"* ]]
+  [[ "$output" == *"Unknown option: --formats=..."* ]]
   [ -z "$(find "$OUT" -type f)" ]
 }
 
@@ -534,4 +534,11 @@ teardown() {
   [[ "$output" == *"Failed to generate HTML report"* ]]
   [ -z "$(find "$OUT" -name '*.html')" ]
   [ -z "$(find "$OUT" -name '*.json' ! -name 'bad.json')" ]
+}
+
+@test "unknown option: the value after = is not printed" {
+  run bash "${REPO_ROOT}/scripts/sonar-report.sh" --tokn=s3cret
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --tokn=..."* ]]
+  [[ "$output" != *"s3cret"* ]]
 }
