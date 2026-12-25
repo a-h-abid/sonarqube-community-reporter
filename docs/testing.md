@@ -67,3 +67,4 @@ Test fixtures (JSON files representing every SonarQube API response shape) live 
 
 The test suite also runs automatically in CI via the **Lint and Test** GitHub Actions workflow (`.github/workflows/test.yml`) on every push and pull request.
 The same workflow also runs `kcov` coverage and uploads `reports/coverage/` as a workflow artifact (`coverage-report`).
+A separate job builds the Docker image, runs the test suite inside it, and generates every report format with it. The other jobs run on Ubuntu, while the image is Debian based and ships different tool versions (such as jq 1.6).
