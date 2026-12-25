@@ -488,6 +488,22 @@ setup() {
   [ "$(echo "$output" | jq -r '.[] | select(.key=="AXyz111") | .newCode')" = "false" ]
 }
 
+@test "fetch_all_issues: adds new code issues missing from the capped list, in severity order" {
+  sonar_api_paginated() {
+    if [[ " $* " == *" inNewCodePeriod=true "* ]]; then
+      echo '[{"key":"B","severity":"MAJOR"},{"key":"N","severity":"MAJOR"},{"key":"Z","severity":"INFO"}]'
+    else
+      echo '[{"key":"A","severity":"BLOCKER"},{"key":"B","severity":"MAJOR"},{"key":"C","severity":"MINOR"}]'
+    fi
+  }
+  export -f sonar_api_paginated
+
+  run fetch_all_issues
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -c '[.[] | [.key, .newCode]]')" = \
+    '[["A",false],["B",true],["N",true],["C",false],["Z",true]]' ]
+}
+
 @test "fetch_all_issues: omits newCode when the new code lookup fails" {
   sonar_api_paginated() {
     [[ " $* " == *" inNewCodePeriod=true "* ]] && return 1
@@ -512,6 +528,47 @@ setup() {
 # ===========================================================================
 # fetch_all_hotspots
 # ===========================================================================
+
+@test "hotspots requests: send both project parameter names" {
+  export _HS_URLS
+  _HS_URLS=$(mktemp)
+  sonar_api_get() { echo "$1" >> "$_HS_URLS"; echo '{"paging":{"total":0},"hotspots":[]}'; }
+  export -f sonar_api_get
+
+  fetch_hotspots_summary >/dev/null
+  fetch_all_hotspots >/dev/null
+  [ "$(wc -l < "$_HS_URLS")" -eq 5 ]
+  [ "$(grep -c "[?&]project=${SONAR_PROJECT_KEY}&projectKey=${SONAR_PROJECT_KEY}&" "$_HS_URLS")" -eq 5 ]
+  rm -f "$_HS_URLS"
+}
+
+@test "fetch_all_hotspots: tags hotspots raised in the new code period" {
+  sonar_api_paginated() {
+    case " $* " in
+      *" inNewCodePeriod=true "*) echo '[{"key":"HS2"}]' ;;
+      *" status=TO_REVIEW "*)     echo '[{"key":"HS1"},{"key":"HS2"}]' ;;
+      *)                          echo '[{"key":"HS3"}]' ;;
+    esac
+  }
+  export -f sonar_api_paginated
+
+  run fetch_all_hotspots
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -c '[.[] | [.key, .newCode]]')" = '[["HS1",false],["HS2",true],["HS3",false]]' ]
+}
+
+@test "fetch_all_hotspots: omits newCode when the new code lookup fails" {
+  sonar_api_paginated() {
+    [[ " $* " == *" inNewCodePeriod=true "* ]] && return 1
+    [[ " $* " == *" status=TO_REVIEW "* ]] && { echo '[{"key":"HS1"}]'; return 0; }
+    echo '[]'
+  }
+  export -f sonar_api_paginated
+
+  local out
+  out=$(fetch_all_hotspots 2>/dev/null)
+  [ "$(echo "$out" | jq -c '[.[] | [.key, has("newCode")]]')" = '[["HS1",false]]' ]
+}
 
 @test "fetch_all_hotspots: returns both to-review and reviewed hotspots" {
   export _HS_LIST_CTR

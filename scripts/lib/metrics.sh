@@ -150,25 +150,36 @@ fetch_issues_summary() {
 }
 
 # ---------------------------------------------------------------------------
+# _hotspots_project_param <project_key>
+#   Query parameters that select the project on hotspots/search. SonarQube 10.2
+#   renamed `projectKey` to `project` and 26.10 dropped the old name. Servers
+#   ignore the name they do not know, so sending both works on every version.
+# ---------------------------------------------------------------------------
+_hotspots_project_param() {
+  printf 'project=%s&projectKey=%s' "$1" "$1"
+}
+
+# ---------------------------------------------------------------------------
 # fetch_hotspots_summary
 #   Fetches security hotspot counts.
 #   Output: JSON object with total, toReview, and reviewed counts.
 # ---------------------------------------------------------------------------
 fetch_hotspots_summary() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_param
+  project_param=$(_hotspots_project_param "${SONAR_PROJECT_KEY}")
   local branch_param=""
   [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
 
   # Fetch TO_REVIEW hotspots count
   local to_review_response
-  to_review_response=$(sonar_api_get "hotspots/search?projectKey=${project_key}&status=TO_REVIEW&ps=1${branch_param}") || return 1
+  to_review_response=$(sonar_api_get "hotspots/search?${project_param}&status=TO_REVIEW&ps=1${branch_param}") || return 1
 
   local to_review
   to_review=$(echo "$to_review_response" | jq '.paging.total // 0')
 
   # Fetch REVIEWED hotspots count
   local reviewed_response
-  reviewed_response=$(sonar_api_get "hotspots/search?projectKey=${project_key}&status=REVIEWED&ps=1${branch_param}") || return 1
+  reviewed_response=$(sonar_api_get "hotspots/search?${project_param}&status=REVIEWED&ps=1${branch_param}") || return 1
 
   local reviewed
   reviewed=$(echo "$reviewed_response" | jq '.paging.total // 0')
@@ -186,6 +197,7 @@ fetch_hotspots_summary() {
 #   Fetches all unresolved issues using pagination, sorted by severity, and
 #   tags each with `newCode` (true when raised in the new code period).
 #   `newCode` is omitted when the new code period lookup fails.
+#   New code issues beyond the page limit of the full list are added to it.
 #   Output: JSON array of issue objects.
 # ---------------------------------------------------------------------------
 fetch_all_issues() {
@@ -197,23 +209,32 @@ fetch_all_issues() {
   local all_issues
   all_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}") || return 1
 
-  # Keys of the issues raised in the new code period — the ones behind the
-  # new_violations / new_* counts. Optional: degrade to no tagging on failure.
-  local new_code_keys="null"
+  # Issues raised in the new code period — the ones behind the new_violations /
+  # new_* counts. Optional: degrade to no tagging on failure.
   local new_code_issues
-  if new_code_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}" "inNewCodePeriod=true"); then
-    new_code_keys=$(echo "$new_code_issues" | jq -c '[.[]?.key // empty]')
-  else
+  if ! new_code_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}" "inNewCodePeriod=true"); then
+    new_code_issues="null"
     log_warn "Failed to fetch new code period issues; issues will not be tagged as new"
   fi
 
   # kcov-skip-start
   {
     echo "$all_issues"
-    echo "$new_code_keys"
+    echo "$new_code_issues"
   } | jq -s '
-    (if .[1] == null then null else (.[1] | map({(.): true}) | add // {}) end) as $newKeys
-    | [.[0][]? | {
+    def key_set: map({key: (.key // empty), value: true}) | from_entries;
+    def severity_order:
+      {BLOCKER: 0, CRITICAL: 1, MAJOR: 2, MINOR: 3, INFO: 4}[.severity // ""] // 5;
+    (.[0] // []) as $listed
+    | .[1] as $newIssues
+    | (if $newIssues == null then null else ($newIssues | key_set) end) as $newKeys
+    # The full list stops at the page limit, so it can lack new code issues of
+    # the lowest severities. Add those back, keeping the severity order that
+    # the display filters rely on (sort_by is stable).
+    | ($listed | key_set) as $listedKeys
+    | [($newIssues // [])[] | select(.key != null and ($listedKeys[.key] | not))] as $missing
+    | (if $missing == [] then $listed else ($listed + $missing | sort_by(severity_order)) end)
+    | [.[] | {
     key: .key,
     severity: .severity,
     type: .type,
@@ -231,13 +252,14 @@ fetch_all_issues() {
 
 # ---------------------------------------------------------------------------
 # fetch_all_hotspots
-#   Fetches all security hotspots for both review states.
+#   Fetches all security hotspots for both review states, and tags each with
+#   `newCode` (true when raised in the new code period). `newCode` is omitted
+#   when the new code period lookup fails.
 #   Output: JSON array of hotspot objects.
 # ---------------------------------------------------------------------------
 fetch_all_hotspots() {
-  local project_key="${SONAR_PROJECT_KEY}"
-
-  local base_params=("projectKey=${project_key}")
+  local base_params
+  base_params=("$(_hotspots_project_param "${SONAR_PROJECT_KEY}")")
   [[ -n "${SONAR_BRANCH:-}" ]] && base_params+=("branch=${SONAR_BRANCH}")
 
   local to_review_params=("${base_params[@]}" "status=TO_REVIEW")
@@ -249,11 +271,23 @@ fetch_all_hotspots() {
   local reviewed_hotspots
   reviewed_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" "$_METRICS_MAX_PAGES" "${reviewed_params[@]}") || return 1
 
+  # Hotspots are not part of new_violations, but SonarQube 26 reports the same
+  # findings as issues, which are tagged. Optional, as for issues.
+  local new_code_hotspots
+  if ! new_code_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" "$_METRICS_MAX_PAGES" "${base_params[@]}" "inNewCodePeriod=true"); then
+    new_code_hotspots="null"
+    log_warn "Failed to fetch new code period hotspots; hotspots will not be tagged as new"
+  fi
+
   # kcov-skip-start
   {
     echo "$to_review_hotspots"
     echo "$reviewed_hotspots"
-  } | jq -s 'add // [] | map({
+    echo "$new_code_hotspots"
+  } | jq -s '
+    (if .[2] == null then null
+     else (.[2] | map({key: (.key // empty), value: true}) | from_entries) end) as $newKeys
+    | (.[0] + .[1]) // [] | map({
     key: .key,
     status: .status,
     resolution: (.resolution // ""),
@@ -268,7 +302,7 @@ fetch_all_hotspots() {
     author: (.author // ""),
     creationDate: (.creationDate // ""),
     updateDate: (.updateDate // "")
-  })'
+  } + (if $newKeys == null then {} else {newCode: ($newKeys[.key // ""] == true)} end))'
   # kcov-skip-end
 }
 
