@@ -24,6 +24,7 @@ TEST_FILES=(
   "${SCRIPT_DIR}/test_config.bats"
   "${SCRIPT_DIR}/test_trend.bats"
   "${SCRIPT_DIR}/test_resilience.bats"
+  "${SCRIPT_DIR}/test_temp_cleanup.bats"
   "${SCRIPT_DIR}/test_integration.bats"
 )
 
