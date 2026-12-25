@@ -25,9 +25,8 @@ Effort is a rough guess: **S** = a day or less, **M** = a few days, **L** = a we
 | 11 | [More machine-readable formats](#11-more-machine-readable-formats) | Integration | S each |
 | 12 | [First-class GitHub Action](#12-first-class-github-action) | Integration | S |
 | 13 | [Parallel fetching within a single project](#13-parallel-fetching-within-a-single-project) | Performance | M |
-| 14 | [Temp files left behind after a run](#14-temp-files-left-behind-after-a-run) | Reliability | S |
 
-Already done and therefore not listed: HTTP retries/timeouts and bounded concurrency for portfolio and enrichment fetches (see [Reliability & Performance](usage.md#reliability--performance)).
+Already done and therefore not listed: HTTP retries/timeouts and bounded concurrency for portfolio and enrichment fetches (see [Reliability & Performance](usage.md#reliability--performance)), and removal of temp files after every run.
 
 ---
 
@@ -226,19 +225,3 @@ Already done and therefore not listed: HTTP retries/timeouts and bounded concurr
 **To check.**
 - Must stay within the same `CONCURRENCY` budget when combined with portfolio mode (workers already run with `CONCURRENCY=1`, so this needs a deliberate decision).
 - Output must remain identical to the sequential path, as it is for the existing parallel code.
-
-## 14. Temp files left behind after a run
-
-**What.** Each live run leaves a handful of `sonar-report.*` files in `tmp/` (about six per project when enrichment is on).
-
-**Why.** Harmless on an ephemeral CI runner, but they accumulate on a long-lived host or a mounted volume.
-
-**Likely cause (not confirmed).** Cleanup relies on `trap ... RETURN`. In bash that trap is shell-wide rather than per function, so a nested function that sets its own RETURN trap replaces the caller's, and the caller's file is never removed.
-
-**Approach.**
-- Replace the RETURN traps with explicit cleanup at each exit path, or
-- create one per-run temp directory up front and remove it from a single EXIT trap in `main()`. This is simpler and also covers interrupted runs.
-
-**To check.**
-- Confirm the cause with a minimal reproduction before changing every call site.
-- `AGENTS.md` currently recommends the RETURN-trap pattern; update it if the approach changes.
