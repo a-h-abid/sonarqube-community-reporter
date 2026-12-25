@@ -114,11 +114,12 @@ fetch_measures() {
   local response
   response=$(sonar_api_get "measures/component?component=${project_key}&metricKeys=${METRIC_KEYS}${branch_param}") || return 1
 
-  # Transform into a convenient key-value map
+  # Transform into a convenient key-value map. SonarQube puts the value of
+  # new_* metrics under .period (older versions: .periods), not in .value.
   # kcov-skip-start
   echo "$response" | jq '{
     measures: (
-      [.component.measures[]? | {(.metric): .value}] | add // {}
+      [.component.measures[]? | {(.metric): (.value // .period.value // .periods[0].value)}] | add // {}
     ),
     componentName: .component.name,
     componentKey: .component.key,

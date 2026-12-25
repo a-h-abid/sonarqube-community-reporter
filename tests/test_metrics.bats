@@ -1214,3 +1214,19 @@ _mock_basic_fetchers() {
     esac
   done
 }
+
+@test "fetch_measures: reads new code metrics from .period, .periods or .value" {
+  sonar_api_get() {
+    echo '{"component":{"key":"k","name":"n","qualifier":"TRK","measures":[
+      {"metric":"bugs","value":"2"},
+      {"metric":"new_bugs","period":{"index":1,"value":"0"}},
+      {"metric":"new_coverage","periods":[{"index":1,"value":"85.0"}]},
+      {"metric":"new_code_smells","value":"3"},
+      {"metric":"new_vulnerabilities"}]}}'
+  }
+  export -f sonar_api_get
+  run fetch_measures
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -c '.measures')" = \
+    '{"bugs":"2","new_bugs":"0","new_coverage":"85.0","new_code_smells":"3","new_vulnerabilities":null}' ]
+}

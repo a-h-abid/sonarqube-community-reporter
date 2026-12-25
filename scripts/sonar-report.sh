@@ -110,11 +110,33 @@ fi
 
 _MAIN_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Every setting that can come from the environment.
+_SETTING_VARS=(
+  SONAR_URL SONAR_TOKEN SONAR_PROJECT_KEY SONAR_BRANCH SONAR_TASK_ID
+  SONAR_ORGANIZATION SONAR_CLOUD REPORT_FORMATS REPORT_OUTPUT_DIR HTML_TEMPLATE
+  POLL_INTERVAL POLL_TIMEOUT ANALYSIS_ID DRY_RUN_FILE NOTIFY_WEBHOOK
+  INCLUDE_RULE_DESCRIPTIONS INCLUDE_CODE_SNIPPETS SNIPPET_CONTEXT
+  INCLUDE_QUALITY_PROFILES INCLUDE_QUALITY_GATE_NAME
+  SEVERITY_THRESHOLD ISSUE_TYPES MAX_ISSUES
+  WAIT_FOR_ANALYSIS FAIL_ON_GATE COMPARE_WITH FAIL_ON_REGRESSION
+  CONCURRENCY HTTP_RETRIES HTTP_RETRY_DELAY HTTP_CONNECT_TIMEOUT HTTP_TIMEOUT
+)
+
 # Source .env from parent directory if it exists.
 # WARNING: The .env file is sourced as shell code; only use trusted content.
+# It only fills in what the real environment leaves unset or empty: a stale
+# value (or an empty SONAR_TOKEN=) must not replace one the caller exported.
 if [[ -f "${_MAIN_SCRIPT_DIR}/../.env" ]]; then
+  # -g: this file may be sourced from inside a function.
+  declare -gA _EXPORTED_SETTINGS=()
+  for _var in "${_SETTING_VARS[@]}"; do
+    [[ -n "${!_var:-}" ]] && _EXPORTED_SETTINGS["$_var"]="${!_var}"
+  done
   # shellcheck source=/dev/null
   source "${_MAIN_SCRIPT_DIR}/../.env"
+  for _var in "${!_EXPORTED_SETTINGS[@]}"; do
+    printf -v "$_var" '%s' "${_EXPORTED_SETTINGS[$_var]}"
+  done
 fi
 
 # ===========================================================================
@@ -124,14 +146,7 @@ fi
 # (e.g. SONAR_CLOUD=false), which must not be mistaken for environment input.
 # ===========================================================================
 _ENV_SNAPSHOT_VARS=""
-for _var in SONAR_URL SONAR_TOKEN SONAR_PROJECT_KEY SONAR_BRANCH SONAR_TASK_ID \
-            SONAR_ORGANIZATION SONAR_CLOUD REPORT_FORMATS REPORT_OUTPUT_DIR HTML_TEMPLATE \
-            POLL_INTERVAL POLL_TIMEOUT ANALYSIS_ID DRY_RUN_FILE NOTIFY_WEBHOOK \
-            INCLUDE_RULE_DESCRIPTIONS INCLUDE_CODE_SNIPPETS SNIPPET_CONTEXT \
-            INCLUDE_QUALITY_PROFILES INCLUDE_QUALITY_GATE_NAME \
-            SEVERITY_THRESHOLD ISSUE_TYPES MAX_ISSUES \
-            WAIT_FOR_ANALYSIS FAIL_ON_GATE COMPARE_WITH FAIL_ON_REGRESSION \
-            CONCURRENCY HTTP_RETRIES HTTP_RETRY_DELAY HTTP_CONNECT_TIMEOUT HTTP_TIMEOUT; do
+for _var in "${_SETTING_VARS[@]}"; do
   if [[ -n "${!_var:-}" ]]; then
     _ENV_SNAPSHOT_VARS="${_ENV_SNAPSHOT_VARS} ${_var}"
   fi
@@ -813,7 +828,11 @@ main() {
 
   # --- Step 2: Wait for analysis (skipped in dry-run mode) ---
   if [[ "$WAIT_FOR_ANALYSIS" == "true" ]] && [[ -z "$DRY_RUN_FILE" ]]; then
-    wait_for_analysis || exit 1
+    if [[ "$portfolio_mode" == "true" ]]; then
+      wait_for_analysis "${SONAR_PROJECT_KEYS[@]}" || exit 1
+    else
+      wait_for_analysis || exit 1
+    fi
     echo ""
   fi
 

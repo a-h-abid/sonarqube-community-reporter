@@ -223,3 +223,44 @@ teardown() {
   [[ "$output" == *"Failed to reach webhook at hooks.example.com:8443"* ]]
   [[ "$output" != *"s3cret"* && "$output" != *"user:pw"* ]]
 }
+
+@test "send_webhook_notification: a portfolio report sends its totals and failed projects" {
+  run send_webhook_notification "https://hooks.example.com/test" \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" "/tmp/portfolio_1.html"
+  [ "$status" -eq 0 ]
+  local text
+  text=$(jq -r '.text' "$_PAYLOAD_FILE")
+  [[ "$text" == *"Portfolio Report — 2 projects"* ]]
+  [[ "$text" == *"❌ Quality Gates: *1 failed*, 1 passed"* ]]
+  [[ "$text" == *"Failed: Project A"$'\n'* ]]
+  [[ "$text" == *"Bugs: *11*"*"Total Issues: *136*"* ]]
+  [[ "$text" == *"Generated: portfolio_1.html"* ]]
+  [[ "$text" != *"null"* && "$text" != *"UNKNOWN"* ]]
+}
+
+@test "send_webhook_notification: portfolio emoji follows the gates and long failure lists are cut" {
+  local file="${BATS_TEST_TMPDIR}/p.json"
+  jq '.portfolio.totals += {gatesFailed: 0, gatesPassed: 2} | .portfolio.worstOffenders[].gateStatus = "OK"' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"✅ Quality Gates: *0 failed*, 2 passed"$'\n'"Bugs"* ]]
+
+  jq '.portfolio.totals += {gatesFailed: 0, gatesOther: 1} | .portfolio.worstOffenders[].gateStatus = "OK"' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"⚠️ Quality Gates: *0 failed*, 1 passed, 1 unknown"* ]]
+
+  jq '.portfolio.worstOffenders = [range(12) | {projectName: "P\(.)", gateStatus: "ERROR"}]' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"Failed: P0, "*"P9 and 2 more"* ]]
+}
+
+@test "send_webhook_notification: malformed portfolio data fails without posting" {
+  local file="${BATS_TEST_TMPDIR}/p.json"
+  echo '{"metadata":{"reportType":"portfolio"},"portfolio":"x"}' > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Failed to build the webhook payload"* ]]
+  [ ! -s "$_PAYLOAD_FILE" ]
+}
