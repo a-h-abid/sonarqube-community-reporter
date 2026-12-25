@@ -589,3 +589,13 @@ run_copy() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"waiting for: proj-a proj-b"* ]]
 }
+
+@test "an option in place of a value is reported without its own value" {
+  local opt
+  for opt in --branch --config; do
+    run bash "${REPO_ROOT}/scripts/sonar-report.sh" "$opt" --token=s3cret
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Option ${opt} requires a value (found option '--token' instead)"* ]]
+    [[ "$output" != *"s3cret"* ]]
+  done
+}
