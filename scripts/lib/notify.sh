@@ -99,17 +99,20 @@ send_webhook_notification() {
   # assigned (e.g. if mktemp fails partway through the function).
   trap '[[ -n "${tmpfile:-}" ]] && rm -f "$tmpfile"' RETURN
 
-  local http_code
+  local http_code curl_rc=0
   http_code=$(curl -s -o "$tmpfile" -w '%{http_code}' \
     -X POST \
     --connect-timeout "$(http_setting "${HTTP_CONNECT_TIMEOUT:-}" 10)" \
     --max-time "$(http_setting "${HTTP_TIMEOUT:-}" 120)" \
     -H "Content-Type: application/json" \
     -d "$payload" \
-    "$webhook_url") || {
-    log_error "Failed to reach webhook URL: ${webhook_url}"
+    --config <(curl_config_entry url "$webhook_url")) || curl_rc=$?
+  if [[ "$curl_rc" -ne 0 ]]; then
+    # Name no part of the URL: it is a credential, and in a malformed one even
+    # the "host" may be a piece of the secret.
+    log_error "Failed to reach the webhook URL (curl exit ${curl_rc})"
     return 1
-  }
+  fi
 
   if [[ "$http_code" -ge 400 ]]; then
     log_error "Webhook returned HTTP ${http_code}: $(cat "$tmpfile")"

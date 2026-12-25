@@ -313,3 +313,17 @@ setup() {
   [[ "$output" == *"No active task"* ]]
   [[ "$output" == *"No pending analysis"* ]]
 }
+
+@test "polling URL-encodes the task ID and the project key" {
+  export _ENDPOINT="${BATS_TEST_TMPDIR}/endpoint"
+  sonar_api_get() {
+    printf '%s' "$1" > "$_ENDPOINT"
+    echo '{"task":{"status":"SUCCESS"},"current":{"status":"SUCCESS"},"queue":[]}'
+  }
+  export -f sonar_api_get
+  export SONAR_TASK_ID='a&b' SONAR_PROJECT_KEY='my&proj'
+  _poll_by_task_id 1 1
+  [ "$(cat "$_ENDPOINT")" = 'ce/task?id=a%26b' ]
+  _poll_by_component 1 1
+  [ "$(cat "$_ENDPOINT")" = 'ce/component?component=my%26proj' ]
+}

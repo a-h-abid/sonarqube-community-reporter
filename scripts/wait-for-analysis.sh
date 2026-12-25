@@ -60,7 +60,7 @@ _poll_by_task_id() {
 
   while true; do
     local response
-    response=$(sonar_api_get "ce/task?id=${SONAR_TASK_ID}") || {
+    response=$(sonar_api_get "ce/task?id=$(uri_encode "$SONAR_TASK_ID")") || {
       log_error "Failed to query CE task"
       return 1
     }
@@ -121,7 +121,7 @@ _poll_by_component() {
 
   while true; do
     local response
-    response=$(sonar_api_get "ce/component?component=${SONAR_PROJECT_KEY}") || {
+    response=$(sonar_api_get "ce/component?component=$(uri_encode "$SONAR_PROJECT_KEY")") || {
       log_error "Failed to query CE component status"
       return 1
     }

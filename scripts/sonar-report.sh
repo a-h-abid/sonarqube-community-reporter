@@ -286,7 +286,7 @@ parse_args() {
           usage_error "Option $1 requires a value"
         fi
         if [[ "$2" == --* ]] || [[ "$2" == "-h" ]]; then
-          usage_error "Option $1 requires a value (found option '$2' instead)"
+          usage_error "Option $1 requires a value (found option '${2%%=*}' instead)"
         fi
         ;;
     esac
@@ -344,6 +344,9 @@ parse_args() {
       --http-timeout=*)         HTTP_TIMEOUT="${1#*=}";      shift   ;;
       -h|--help)         show_help ;;
       *)
+        # Never print the value: "--token=..." must not end up in the log.
+        [[ "$1" == *=* ]] && \
+          usage_error "Unknown option: ${1%%=*}=... (separate the option and its value with a space)"
         usage_error "Unknown option: $1"
         ;;
     esac
@@ -713,7 +716,9 @@ main() {
       continue
     fi
     if [[ "${next_is_config:-false}" == "true" ]]; then
-      explicit_config="$arg"
+      # Another option here means the path is missing. parse_args reports that;
+      # loading it would print "--token=..." as a config path.
+      [[ "$arg" == --* ]] || explicit_config="$arg"
       break
     fi
   done
