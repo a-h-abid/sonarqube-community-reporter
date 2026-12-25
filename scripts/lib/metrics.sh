@@ -25,6 +25,10 @@ METRIC_KEYS="${METRIC_KEYS},alert_status"
 METRIC_KEYS="${METRIC_KEYS},new_bugs,new_vulnerabilities,new_code_smells"
 METRIC_KEYS="${METRIC_KEYS},new_coverage,new_duplicated_lines_density"
 
+# Page limit for the issue and hotspot detail lists. SonarQube refuses to return
+# issues past the first 10,000, so 20 pages of 500 is all one query can yield.
+_METRICS_MAX_PAGES=20
+
 # ---------------------------------------------------------------------------
 # fetch_quality_gate
 #   Fetches the quality gate status for the project.
@@ -191,13 +195,13 @@ fetch_all_issues() {
   [[ -n "${SONAR_BRANCH:-}" ]] && params+=("branch=${SONAR_BRANCH}")
 
   local all_issues
-  all_issues=$(sonar_api_paginated "issues/search" ".issues" 20 "${params[@]}") || return 1
+  all_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}") || return 1
 
   # Keys of the issues raised in the new code period — the ones behind the
   # new_violations / new_* counts. Optional: degrade to no tagging on failure.
   local new_code_keys="null"
   local new_code_issues
-  if new_code_issues=$(sonar_api_paginated "issues/search" ".issues" 20 "${params[@]}" "inNewCodePeriod=true"); then
+  if new_code_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}" "inNewCodePeriod=true"); then
     new_code_keys=$(echo "$new_code_issues" | jq -c '[.[]?.key // empty]')
   else
     log_warn "Failed to fetch new code period issues; issues will not be tagged as new"
@@ -240,10 +244,10 @@ fetch_all_hotspots() {
   local reviewed_params=("${base_params[@]}" "status=REVIEWED")
 
   local to_review_hotspots
-  to_review_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" 20 "${to_review_params[@]}") || return 1
+  to_review_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" "$_METRICS_MAX_PAGES" "${to_review_params[@]}") || return 1
 
   local reviewed_hotspots
-  reviewed_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" 20 "${reviewed_params[@]}") || return 1
+  reviewed_hotspots=$(sonar_api_paginated "hotspots/search" ".hotspots" "$_METRICS_MAX_PAGES" "${reviewed_params[@]}") || return 1
 
   # kcov-skip-start
   {
@@ -422,7 +426,20 @@ fetch_all_metrics() {
     --argjson enrichment "$enrichment_json" \
     --argjson qualityGateName "$quality_gate_name_json" \
     --argjson qualityProfiles "$quality_profiles_json" \
-    '{
+    --argjson fetchCap "$((_METRICS_MAX_PAGES * SONAR_API_PAGE_SIZE))" \
+    '
+    # A list is truncated only when its query hit the cap AND the server counts
+    # more. Comparing totals alone would misfire when an analysis lands between
+    # the count and the list request. Hotspots are fetched per review state.
+    def cut($fetched; $total): $fetched >= $fetchCap and ($total // 0) > $fetched;
+    (.[4] | length) as $issuesFetched
+    | ([.[5][] | select(.status == "TO_REVIEW")] | length) as $toReviewFetched
+    | ([.[5][] | select(.status == "REVIEWED")] | length) as $reviewedFetched
+    | ((if cut($issuesFetched; .[2].total)
+        then {issues: {fetched: $issuesFetched, total: .[2].total}} else {} end)
+      + (if cut($toReviewFetched; .[3].toReview) or cut($reviewedFetched; .[3].reviewed)
+         then {hotspots: {fetched: (.[5] | length), total: .[3].total}} else {} end)) as $truncation
+    | {
       metadata: ({
         projectKey: $projectKey,
         projectName: .[1].componentName,
@@ -435,7 +452,8 @@ fetch_all_metrics() {
         organization: $organization
       } + (if $enrichment == null then {} else {enrichment: $enrichment} end)
         + (if $qualityGateName == null then {} else {qualityGateName: $qualityGateName} end)
-        + (if $qualityProfiles == null then {} else {qualityProfiles: $qualityProfiles} end)),
+        + (if $qualityProfiles == null then {} else {qualityProfiles: $qualityProfiles} end)
+        + (if $truncation == {} then {} else {truncation: $truncation} end)),
       qualityGate: .[0],
       measures: .[1].measures,
       issuesSummary: .[2],

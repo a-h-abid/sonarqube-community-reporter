@@ -69,12 +69,13 @@ def metric_entry($name; $previous; $current; $lowerIsBetter):
       )
   ) as $metrics
 | {
-    baseline: {
+    baseline: ({
       file: $baselineFile,
       projectKey: ($prev.metadata.projectKey // null),
       branch: ($prev.metadata.branch // null),
       reportDate: ($prev.metadata.reportDate // null)
-    },
+    } + (if ($prev.metadata.truncation.issues // null) != null
+         then {issuesTruncated: true} else {} end)),
     qualityGate: {
       previous: $prevGate,
       current: $curGate,

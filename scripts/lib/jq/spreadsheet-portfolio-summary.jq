@@ -1,4 +1,5 @@
 # Portfolio "Portfolio Summary" sheet — org-wide KPIs as Metric,Value rows.
+include "truncation";
 ["Metric","Value"],
 ["Organization", (.metadata.organization // "")],
 ["Projects", (.metadata.projectCount // 0 | tostring)],
@@ -22,5 +23,9 @@
 ["Lines of Code", (.portfolio.totals.ncloc // 0 | tostring)],
 ["Technical Debt (min)", (.portfolio.totals.sqale_index // 0 | tostring)],
 ["Weighted Coverage (%)", ((.portfolio.aggregates.coverage // "N/A") | tostring)],
-["Weighted Duplications (%)", ((.portfolio.aggregates.duplicated_lines_density // "N/A") | tostring)]
+["Weighted Duplications (%)", ((.portfolio.aggregates.duplicated_lines_density // "N/A") | tostring)],
+(.portfolio.projects[]?
+ | (.metadata.projectKey // "?") as $key
+ | (issues_truncation_note | if . != "" then ["Issue List Truncated (" + $key + ")", .] else empty end),
+   (hotspots_truncation_note | if . != "" then ["Hotspot List Truncated (" + $key + ")", .] else empty end))
 | @csv

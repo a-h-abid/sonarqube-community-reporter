@@ -355,6 +355,9 @@ sonar_api_get() {
   echo "$body"
 }
 
+# Items requested per page (the largest page the search endpoints accept).
+SONAR_API_PAGE_SIZE=500
+
 # ---------------------------------------------------------------------------
 # sonar_api_paginated <endpoint> <jq_items_path> <max_pages> [extra_params...]
 #   Fetches all pages from a paginated SonarQube API endpoint.
@@ -371,7 +374,7 @@ sonar_api_paginated() {
   shift 3
 
   local page=1
-  local page_size=500
+  local page_size="$SONAR_API_PAGE_SIZE"
   local total_fetched=0
   local params=("$@")
 

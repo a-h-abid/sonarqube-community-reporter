@@ -1,3 +1,4 @@
+include "truncation";
 ["Metric","Value"],
 ["Project Key", (.metadata.projectKey // "N/A")],
 ["Project Name", (.metadata.projectName // .metadata.projectKey // "N/A")],
@@ -39,6 +40,8 @@
           + " - showing " + (($f.issuesShown // 0) | tostring) + " of " + (($f.issuesBeforeFilter // 0) | tostring)
           + " issues (summary reflects full project)")]
  else empty end),
+(issues_truncation_note | if . != "" then ["Issue List Truncated", .] else empty end),
+(hotspots_truncation_note | if . != "" then ["Hotspot List Truncated", .] else empty end),
 (if (.trend // null) != null
  then (.trend as $t
        | ["Trend / Changes since last report", ("baseline: " + ($t.baseline.file // "?"))],

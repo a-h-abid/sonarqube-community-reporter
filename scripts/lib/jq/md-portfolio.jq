@@ -4,6 +4,7 @@
 # Input : a portfolio report object (.metadata.reportType == "portfolio").
 # Output: the full Markdown document as raw text (jq -r).
 # ==============================================================================
+include "truncation";
 
 def esc: (. // "") | tostring | gsub("<"; "&lt;") | gsub(">"; "&gt;");
 def component_path: (. // "") | split(":") | last // "";
@@ -107,6 +108,7 @@ def line_display(v):
      "### " + ($name | esc) + " (`" + (.metadata.projectKey | esc) + "`)\n\n"
      + "**Quality Gate: " + ((.qualityGate.status // "UNKNOWN") | esc) + "**\n\n"
      + "#### Issues\n\n"
+     + (issues_truncation_note | truncation_md)
      + (if ((.issues // []) | length) > 0 then
          "| Severity | Type | Component | Line | Rule | Message |\n"
          + "|----------|------|-----------|------|------|---------|\n"
@@ -118,6 +120,7 @@ def line_display(v):
            ] | join("\n"))
        else "_No open issues found._" end)
      + "\n\n#### Security Hotspots\n\n"
+     + (hotspots_truncation_note | truncation_md)
      + (if ((.hotspots // []) | length) > 0 then
          "| Status | Risk | Component | Line | Rule | Message |\n"
          + "|--------|------|-----------|------|------|---------|\n"
