@@ -88,3 +88,57 @@ jobs:
           fi
           echo "$output" | grep -q "requires bash 4.4+" \
             || { echo "::error::missing 'requires bash 4.4+' guard message"; exit 1; }
+
+  # The jobs above run on Ubuntu's jq and awk. The published image is Debian
+  # based and ships different versions (jq 1.6, mawk), so build it and check the
+  # tools users really get.
+  docker-image:
+    name: Docker image (test suite + all report formats)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build the image
+        run: docker build -t sonar-report-tool .
+
+      - name: Verify tool versions
+        run: |
+          docker run --rm --entrypoint bash sonar-report-tool -ec '
+            jq --version
+            bash --version | head -n 1
+            awk -W version 2>&1 | head -n 1
+            wkhtmltopdf --version
+            command -v ssconvert
+          '
+
+      # Runs the scripts baked into the image, with only tests/ mounted in.
+      # "env -i" drops the image's own ENV defaults (SONAR_URL, REPORT_FORMATS,
+      # ...), which the tests would otherwise see as user settings. --init reaps
+      # the processes that the interruption tests leave behind.
+      - name: Run the test suite inside the image
+        run: |
+          docker run --rm --init --entrypoint bash \
+            -v "$PWD/tests":/opt/sonar-report/tests:ro \
+            sonar-report-tool -ec '
+              before="$(jq --version)"
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends bats parallel procps unzip >/dev/null
+              [ "$(jq --version)" = "$before" ]
+              env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 bash tests/run_tests.sh
+            '
+
+      - name: Generate every report format with the image as shipped
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD/tests/fixtures":/fixtures:ro \
+            -v "$PWD/out":/reports \
+            sonar-report-tool --dry-run /fixtures/report_data.json \
+              --formats json,md,html,csv,sarif,pdf,xlsx,ods
+          ls -l out
+          for ext in json md html csv sarif pdf xlsx ods; do
+            find out -name "*.${ext}" -size +0 | grep -q . \
+              || { echo "::error::no ${ext} report was generated"; exit 1; }
+          done
