@@ -385,3 +385,11 @@ EOF
   rm -f "$f"
   [ "$FAIL_ON_GATE" = "true" ]
 }
+
+@test "set_config_var: a suspicious value is reported by key, never printed" {
+  unset NOTIFY_WEBHOOK
+  run set_config_var NOTIFY_WEBHOOK 'https://hooks.example.com/s3cret;x|y'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Suspicious pattern detected in config value for NOTIFY_WEBHOOK"* ]]
+  [[ "$output" != *"s3cret"* ]]
+}

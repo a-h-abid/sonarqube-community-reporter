@@ -222,7 +222,7 @@ teardown() {
 @test "main: rejects the unsupported --flag=value spelling instead of exiting 0" {
   PATH="$PRESENT" run main --dry-run "$FIXTURE" --formats=json --output-dir "$OUT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown option: --formats=json"* ]]
+  [[ "$output" == *"Unknown option: --formats=..."* ]]
   [ -z "$(find "$OUT" -type f)" ]
 }
 
@@ -534,4 +534,68 @@ teardown() {
   [[ "$output" == *"Failed to generate HTML report"* ]]
   [ -z "$(find "$OUT" -name '*.html')" ]
   [ -z "$(find "$OUT" -name '*.json' ! -name 'bad.json')" ]
+}
+
+@test "unknown option: the value after = is not printed" {
+  run bash "${REPO_ROOT}/scripts/sonar-report.sh" --tokn=s3cret
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --tokn=..."* ]]
+  [[ "$output" != *"s3cret"* ]]
+}
+
+# run_copy <env assignments...> — runs a copy of the tool whose project root
+# holds the .env written by the test, and prints its output.
+run_copy() {
+  env -i PATH="$PATH" HOME="$HOME" "$@" bash "${COPY}/scripts/sonar-report.sh" \
+    --dry-run "${REPO_ROOT}/tests/fixtures/report_data.json" --output-dir "${COPY}/out" 2>&1
+}
+
+@test ".env fills in unset variables but never replaces exported ones" {
+  COPY="${BATS_TEST_TMPDIR}/copy"
+  mkdir -p "$COPY"
+  cp -r "${REPO_ROOT}/scripts" "${REPO_ROOT}/templates" "$COPY"
+  printf 'REPORT_FORMATS=md\nSONAR_BRANCH=\nMAX_ISSUES=7\n' > "${COPY}/.env"
+
+  run run_copy
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Formats:    md"* ]]
+
+  run run_copy REPORT_FORMATS=json SONAR_BRANCH='rel/1 "x"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Formats:    json"* ]]
+  [[ "$output" == *'Branch:     rel/1 "x"'* ]]
+
+  # An exported empty variable counts as unset.
+  run run_copy REPORT_FORMATS=
+  [[ "$output" == *"Formats:    md"* ]]
+
+  # .env still outranks the config file.
+  echo 'REPORT_FORMATS=csv' > "${COPY}/sonar-report.conf"
+  run run_copy
+  [[ "$output" == *"Formats:    md"* ]]
+}
+
+@test "Dockerfile sets no variable that would block the config file" {
+  [ -f "${REPO_ROOT}/Dockerfile" ] || skip "not running from the repository"
+  # REPORT_OUTPUT_DIR is the one deliberate exception (the /reports volume).
+  run bash -c "sed -n '/^ENV/,/[^\\\\]\$/p' '${REPO_ROOT}/Dockerfile' | grep -oE '[A-Z_]+=' | sort -u"
+  [ "$output" = "REPORT_OUTPUT_DIR=" ]
+}
+
+@test "main: --wait covers every project of a portfolio" {
+  check_connectivity() { :; }
+  wait_for_analysis() { echo "waiting for: $*"; return 1; }
+  run main --token t --wait --project-key proj-a --project-key proj-b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"waiting for: proj-a proj-b"* ]]
+}
+
+@test "an option in place of a value is reported without its own value" {
+  local opt
+  for opt in --branch --config; do
+    run bash "${REPO_ROOT}/scripts/sonar-report.sh" "$opt" --token=s3cret
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Option ${opt} requires a value (found option '--token' instead)"* ]]
+    [[ "$output" != *"s3cret"* ]]
+  done
 }

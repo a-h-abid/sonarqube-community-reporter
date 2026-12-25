@@ -21,9 +21,14 @@ _WAIT_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_WAIT_SCRIPT_DIR}/lib/api.sh"
 
 # ---------------------------------------------------------------------------
-# wait_for_analysis
+# wait_for_analysis [project_key...]
 #   Polls until the SonarQube background analysis is finished.
 #   Sets global ANALYSIS_ID on success.
+#
+#   With project keys (portfolio mode) it waits for each of them in turn, with
+#   POLL_TIMEOUT applying per project. A SONAR_TASK_ID covers one project only,
+#   so it is waited for first and the projects are still checked. ANALYSIS_ID
+#   stays empty, as no single ID describes the whole report.
 #
 #   SonarCloud does not expose CE endpoints (ce/task, ce/component).
 #   When SONAR_CLOUD=true this function returns immediately with a warning.
@@ -40,7 +45,16 @@ wait_for_analysis() {
     return 0
   fi
 
-  if [[ -n "${SONAR_TASK_ID:-}" ]]; then
+  if [[ $# -gt 0 ]]; then
+    if [[ -n "${SONAR_TASK_ID:-}" ]]; then
+      _poll_by_task_id "$interval" "$timeout" || return 1
+    fi
+    local SONAR_PROJECT_KEY
+    for SONAR_PROJECT_KEY in "$@"; do
+      _poll_by_component "$interval" "$timeout" || return 1
+    done
+    ANALYSIS_ID=""
+  elif [[ -n "${SONAR_TASK_ID:-}" ]]; then
     _poll_by_task_id "$interval" "$timeout"
   else
     _poll_by_component "$interval" "$timeout"
@@ -60,7 +74,7 @@ _poll_by_task_id() {
 
   while true; do
     local response
-    response=$(sonar_api_get "ce/task?id=${SONAR_TASK_ID}") || {
+    response=$(sonar_api_get "ce/task?id=$(uri_encode "$SONAR_TASK_ID")") || {
       log_error "Failed to query CE task"
       return 1
     }
@@ -121,7 +135,7 @@ _poll_by_component() {
 
   while true; do
     local response
-    response=$(sonar_api_get "ce/component?component=${SONAR_PROJECT_KEY}") || {
+    response=$(sonar_api_get "ce/component?component=$(uri_encode "$SONAR_PROJECT_KEY")") || {
       log_error "Failed to query CE component status"
       return 1
     }

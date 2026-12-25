@@ -71,13 +71,9 @@ RUN mkdir -p /reports
 # Set working directory
 WORKDIR /opt/sonar-report
 
-# Default environment
-ENV SONAR_URL=http://localhost:9000 \
-    SONAR_BRANCH="" \
-    SONAR_TASK_ID="" \
-    POLL_INTERVAL=5 \
-    POLL_TIMEOUT=300 \
-    REPORT_FORMATS="json,md,html,pdf,xlsx,ods" \
-    REPORT_OUTPUT_DIR="/reports"
+# Only the output directory differs from the script's built-in defaults. Do not
+# repeat other defaults here: environment variables outrank the config file, so
+# a mounted config could never change them.
+ENV REPORT_OUTPUT_DIR="/reports"
 
 ENTRYPOINT ["/opt/sonar-report/scripts/sonar-report.sh"]

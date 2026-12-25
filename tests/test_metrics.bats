@@ -99,7 +99,7 @@ setup() {
   received_endpoint=$(cat "$_ENDPOINT_FILE")
   rm -f "$_ENDPOINT_FILE"
   [ "$status" -eq 0 ]
-  [[ "$received_endpoint" == *"branch=feature/my-branch"* ]]
+  [[ "$received_endpoint" == *"branch=feature%2Fmy-branch"* ]]
 }
 
 # ===========================================================================
@@ -653,7 +653,7 @@ setup() {
   received_endpoint=$(cat "$_ENDPOINT_FILE")
   rm -f "$_ENDPOINT_FILE"
   [ "$status" -eq 0 ]
-  [[ "$received_endpoint" == *"branch=feature/my-branch"* ]]
+  [[ "$received_endpoint" == *"branch=feature%2Fmy-branch"* ]]
 }
 
 # ===========================================================================
@@ -1181,4 +1181,52 @@ _mock_basic_fetchers() {
   rm -f "$_QCALL_FILE"
   [ "$status" -eq 0 ]
   [ -z "$calls" ]
+}
+
+# ===========================================================================
+# Query parameter encoding
+# ===========================================================================
+
+@test "all fetch functions URL-encode the project key and branch" {
+  export _ENDPOINTS="${BATS_TEST_TMPDIR}/endpoints"
+  sonar_api_get() {
+    printf '%s\n' "$1" >> "$_ENDPOINTS"
+    echo '{"paging":{"total":0},"total":0}'
+  }
+  export -f sonar_api_get
+  export SONAR_PROJECT_KEY='my&proj'
+  export SONAR_BRANCH='feature/#123-a&b+c'
+
+  local fn
+  for fn in fetch_quality_gate fetch_quality_gate_name fetch_quality_profiles \
+            fetch_measures fetch_issues_summary fetch_hotspots_summary \
+            fetch_all_issues fetch_all_hotspots fetch_last_analysis_date; do
+    : > "$_ENDPOINTS"
+    "$fn" > /dev/null
+    [ -s "$_ENDPOINTS" ]
+    # Every request carries the encoded key, and nothing raw.
+    [ "$(grep -c 'my%26proj' "$_ENDPOINTS")" -eq "$(wc -l < "$_ENDPOINTS")" ]
+    [ "$(grep -cE 'my&proj|#|a&b' "$_ENDPOINTS")" -eq 0 ]
+    case "$fn" in
+      fetch_quality_gate_name|fetch_quality_profiles) ;; # project-level
+      *) [ "$(grep -c 'branch=feature%2F%23123-a%26b%2Bc' "$_ENDPOINTS")" \
+           -eq "$(wc -l < "$_ENDPOINTS")" ] ;;
+    esac
+  done
+}
+
+@test "fetch_measures: reads new code metrics from .period, .periods or .value" {
+  sonar_api_get() {
+    echo '{"component":{"key":"k","name":"n","qualifier":"TRK","measures":[
+      {"metric":"bugs","value":"2"},
+      {"metric":"new_bugs","period":{"index":1,"value":"0"}},
+      {"metric":"new_coverage","periods":[{"index":1,"value":"85.0"}]},
+      {"metric":"new_code_smells","value":"3"},
+      {"metric":"new_vulnerabilities"}]}}'
+  }
+  export -f sonar_api_get
+  run fetch_measures
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -c '.measures')" = \
+    '{"bugs":"2","new_bugs":"0","new_coverage":"85.0","new_code_smells":"3","new_vulnerabilities":null}' ]
 }

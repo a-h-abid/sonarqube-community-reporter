@@ -199,7 +199,7 @@ fetch_rule_details() {
   fi
 
   local key_enc
-  key_enc=$(printf '%s' "$rule_key" | jq -sRr @uri)
+  key_enc=$(uri_encode "$rule_key")
 
   local response
   if ! response=$(sonar_api_get "rules/show?key=${key_enc}"); then
@@ -272,7 +272,7 @@ fetch_hotspot_details() {
   fi
 
   local hs_enc
-  hs_enc=$(printf '%s' "$hotspot_key" | jq -sRr @uri)
+  hs_enc=$(uri_encode "$hotspot_key")
 
   local response
   if ! response=$(sonar_api_get "hotspots/show?hotspot=${hs_enc}"); then
@@ -336,7 +336,7 @@ fetch_source_snippet() {
     raw="${_SOURCE_CACHE[$component_key]}"
   else
     local comp_enc
-    comp_enc=$(printf '%s' "$component_key" | jq -sRr @uri)
+    comp_enc=$(uri_encode "$component_key")
     if ! raw=$(sonar_api_get "sources/raw?key=${comp_enc}"); then
       log_error "Failed to fetch source snippet for ${component_key}"
       _COMPONENT_NEGATIVE[$component_key]=1
@@ -395,7 +395,7 @@ _prefetch_hotspot_worker() {
 
 _prefetch_source_worker() {
   local comp_enc
-  comp_enc=$(printf '%s' "$1" | jq -sRr @uri)
+  comp_enc=$(uri_encode "$1")
   sonar_api_get "sources/raw?key=${comp_enc}"
 }
 

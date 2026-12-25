@@ -313,3 +313,64 @@ setup() {
   [[ "$output" == *"No active task"* ]]
   [[ "$output" == *"No pending analysis"* ]]
 }
+
+@test "polling URL-encodes the task ID and the project key" {
+  export _ENDPOINT="${BATS_TEST_TMPDIR}/endpoint"
+  sonar_api_get() {
+    printf '%s' "$1" > "$_ENDPOINT"
+    echo '{"task":{"status":"SUCCESS"},"current":{"status":"SUCCESS"},"queue":[]}'
+  }
+  export -f sonar_api_get
+  export SONAR_TASK_ID='a&b' SONAR_PROJECT_KEY='my&proj'
+  _poll_by_task_id 1 1
+  [ "$(cat "$_ENDPOINT")" = 'ce/task?id=a%26b' ]
+  _poll_by_component 1 1
+  [ "$(cat "$_ENDPOINT")" = 'ce/component?component=my%26proj' ]
+}
+
+@test "wait_for_analysis: with several projects, waits for every one of them" {
+  export _ENDPOINTS="${BATS_TEST_TMPDIR}/endpoints"
+  sonar_api_get() {
+    printf '%s\n' "$1" >> "$_ENDPOINTS"
+    # proj-b is still running the first time it is asked about.
+    if [[ "$1" == *proj-b && "$(grep -c proj-b "$_ENDPOINTS")" -eq 1 ]]; then
+      echo '{"current":{"status":"IN_PROGRESS"},"queue":[]}'
+    else
+      echo '{"current":{"status":"SUCCESS","analysisId":"A1"},"queue":[]}'
+    fi
+  }
+  export -f sonar_api_get
+  export SONAR_TASK_ID="" SONAR_PROJECT_KEY="proj-a" SONAR_CLOUD=false POLL_INTERVAL=1 POLL_TIMEOUT=5
+  wait_for_analysis proj-a proj-b
+  [ "$(cut -d= -f2 "$_ENDPOINTS" | tr '\n' ' ')" = "proj-a proj-b proj-b " ]
+  [ "$SONAR_PROJECT_KEY" = "proj-a" ]
+  [ -z "$ANALYSIS_ID" ]
+}
+
+@test "wait_for_analysis: with several projects, one failed analysis fails the wait" {
+  sonar_api_get() {
+    if [[ "$1" == *proj-b ]]; then
+      echo '{"current":{"status":"FAILED","errorMessage":"boom"},"queue":[]}'
+    else
+      echo '{"current":{"status":"SUCCESS"},"queue":[]}'
+    fi
+  }
+  export -f sonar_api_get
+  export SONAR_TASK_ID="" SONAR_CLOUD=false POLL_INTERVAL=1 POLL_TIMEOUT=1
+  run wait_for_analysis proj-a proj-b
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"boom"* ]]
+}
+
+@test "wait_for_analysis: a task ID does not replace waiting for the portfolio's projects" {
+  export _ENDPOINTS="${BATS_TEST_TMPDIR}/endpoints"
+  sonar_api_get() {
+    printf '%s\n' "$1" >> "$_ENDPOINTS"
+    echo '{"task":{"status":"SUCCESS"},"current":{"status":"SUCCESS"},"queue":[]}'
+  }
+  export -f sonar_api_get
+  export SONAR_TASK_ID="T1" SONAR_CLOUD=false
+  run wait_for_analysis proj-a proj-b
+  [ "$status" -eq 0 ]
+  [ "$(cut -d= -f2 "$_ENDPOINTS" | tr '\n' ' ')" = "T1 proj-a proj-b " ]
+}

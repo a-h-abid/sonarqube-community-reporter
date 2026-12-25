@@ -18,11 +18,11 @@
       { "metric": "security_hotspots_reviewed", "value": "100" },
       { "metric": "security_review_rating",     "value": "1.0" },
       { "metric": "alert_status",               "value": "OK"  },
-      { "metric": "new_bugs",                   "value": "0"   },
-      { "metric": "new_vulnerabilities",        "value": "0"   },
-      { "metric": "new_code_smells",            "value": "3"   },
-      { "metric": "new_coverage",               "value": "85.0"},
-      { "metric": "new_duplicated_lines_density","value": "0.0"}
+      { "metric": "new_bugs",                   "period": { "index": 1, "value": "0" } },
+      { "metric": "new_vulnerabilities",        "period": { "index": 1, "value": "0" } },
+      { "metric": "new_code_smells",            "period": { "index": 1, "value": "3" } },
+      { "metric": "new_coverage",               "period": { "index": 1, "value": "85.0" }},
+      { "metric": "new_duplicated_lines_density","period": { "index": 1, "value": "0.0" }}
     ]
   }
 }

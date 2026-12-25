@@ -32,24 +32,6 @@ send_webhook_notification() {
 
   log_info "Sending webhook notification ..."
 
-  local project_name project_key branch sonar_url qg_status report_date
-  local bugs vulns smells total_issues hotspots_total
-  project_name=$(jq -r '.metadata.projectName // .metadata.projectKey' "$report_data_file")
-  project_key=$(jq -r '.metadata.projectKey' "$report_data_file")
-  branch=$(jq -r '.metadata.branch // "main"' "$report_data_file")
-  sonar_url=$(jq -r '.metadata.sonarUrl' "$report_data_file")
-  qg_status=$(jq -r '.qualityGate.status // "UNKNOWN"' "$report_data_file")
-  report_date=$(jq -r '.metadata.reportDate' "$report_data_file")
-  bugs=$(jq -r '.measures.bugs // "0"' "$report_data_file")
-  vulns=$(jq -r '.measures.vulnerabilities // "0"' "$report_data_file")
-  smells=$(jq -r '.measures.code_smells // "0"' "$report_data_file")
-  total_issues=$(jq -r '.issuesSummary.total // 0' "$report_data_file")
-  hotspots_total=$(jq -r '.hotspotsSummary.total // 0' "$report_data_file")
-
-  local qg_emoji="⚠️"
-  [[ "$qg_status" == "OK" ]]    && qg_emoji="✅"
-  [[ "$qg_status" == "ERROR" ]] && qg_emoji="❌"
-
   # Build a comma-separated list of generated file basenames
   local files_list=""
   local f
@@ -58,40 +40,66 @@ send_webhook_notification() {
   done
   files_list="${files_list%, }"
 
-  # Build a generic JSON payload compatible with Slack Incoming Webhooks.
-  # Teams webhooks also accept a simple {"text": "..."} payload.
   local payload
-  # kcov-skip-start
-  payload=$(jq -n \
-    --arg project_name   "$project_name" \
-    --arg project_key    "$project_key" \
-    --arg branch         "$branch" \
-    --arg sonar_url      "$sonar_url" \
-    --arg qg_emoji       "$qg_emoji" \
-    --arg qg_status      "$qg_status" \
-    --arg report_date    "$report_date" \
-    --argjson bugs       "$bugs" \
-    --argjson vulns      "$vulns" \
-    --argjson smells     "$smells" \
-    --argjson total      "$total_issues" \
-    --argjson hotspots   "$hotspots_total" \
-    --arg files          "$files_list" \
-    '{
-      text: (
-        "*SonarQube Report — " + $project_name + "*\n" +
-        "Project: `" + $project_key + "` | Branch: `" + $branch + "`\n" +
-        $qg_emoji + " Quality Gate: *" + $qg_status + "*\n" +
-        "Bugs: *" + ($bugs | tostring) + "*" +
-        " | Vulnerabilities: *" + ($vulns | tostring) + "*" +
-        " | Code Smells: *" + ($smells | tostring) + "*" +
-        " | Total Issues: *" + ($total | tostring) + "*" +
-        " | Hotspots: *" + ($hotspots | tostring) + "*\n" +
-        "Report Date: " + $report_date + "\n" +
-        "SonarQube: " + $sonar_url +
-        if $files != "" then "\nGenerated: " + $files else "" end
-      )
-    }')
-  # kcov-skip-end
+  if [[ "$(jq -r '.metadata.reportType // "single"' "$report_data_file")" == "portfolio" ]]; then
+    payload=$(jq --arg files "$files_list" \
+      -f "${_NOTIFY_SCRIPT_DIR}/jq/webhook-portfolio.jq" "$report_data_file") || {
+      log_error "Failed to build the webhook payload"
+      return 1
+    }
+  else
+    local project_name project_key branch sonar_url qg_status report_date
+    local bugs vulns smells total_issues hotspots_total
+    project_name=$(jq -r '.metadata.projectName // .metadata.projectKey' "$report_data_file")
+    project_key=$(jq -r '.metadata.projectKey' "$report_data_file")
+    branch=$(jq -r '.metadata.branch // "main"' "$report_data_file")
+    sonar_url=$(jq -r '.metadata.sonarUrl' "$report_data_file")
+    qg_status=$(jq -r '.qualityGate.status // "UNKNOWN"' "$report_data_file")
+    report_date=$(jq -r '.metadata.reportDate' "$report_data_file")
+    bugs=$(jq -r '.measures.bugs // "0"' "$report_data_file")
+    vulns=$(jq -r '.measures.vulnerabilities // "0"' "$report_data_file")
+    smells=$(jq -r '.measures.code_smells // "0"' "$report_data_file")
+    total_issues=$(jq -r '.issuesSummary.total // 0' "$report_data_file")
+    hotspots_total=$(jq -r '.hotspotsSummary.total // 0' "$report_data_file")
+
+    local qg_emoji="⚠️"
+    [[ "$qg_status" == "OK" ]]    && qg_emoji="✅"
+    [[ "$qg_status" == "ERROR" ]] && qg_emoji="❌"
+
+    # Build a generic JSON payload compatible with Slack Incoming Webhooks.
+    # Teams webhooks also accept a simple {"text": "..."} payload.
+    # kcov-skip-start
+    payload=$(jq -n \
+      --arg project_name   "$project_name" \
+      --arg project_key    "$project_key" \
+      --arg branch         "$branch" \
+      --arg sonar_url      "$sonar_url" \
+      --arg qg_emoji       "$qg_emoji" \
+      --arg qg_status      "$qg_status" \
+      --arg report_date    "$report_date" \
+      --argjson bugs       "$bugs" \
+      --argjson vulns      "$vulns" \
+      --argjson smells     "$smells" \
+      --argjson total      "$total_issues" \
+      --argjson hotspots   "$hotspots_total" \
+      --arg files          "$files_list" \
+      '{
+        text: (
+          "*SonarQube Report — " + $project_name + "*\n" +
+          "Project: `" + $project_key + "` | Branch: `" + $branch + "`\n" +
+          $qg_emoji + " Quality Gate: *" + $qg_status + "*\n" +
+          "Bugs: *" + ($bugs | tostring) + "*" +
+          " | Vulnerabilities: *" + ($vulns | tostring) + "*" +
+          " | Code Smells: *" + ($smells | tostring) + "*" +
+          " | Total Issues: *" + ($total | tostring) + "*" +
+          " | Hotspots: *" + ($hotspots | tostring) + "*\n" +
+          "Report Date: " + $report_date + "\n" +
+          "SonarQube: " + $sonar_url +
+          if $files != "" then "\nGenerated: " + $files else "" end
+        )
+      }')
+    # kcov-skip-end
+  fi
 
   local tmpfile
   tmpfile=$(create_temp_file)
@@ -99,17 +107,20 @@ send_webhook_notification() {
   # assigned (e.g. if mktemp fails partway through the function).
   trap '[[ -n "${tmpfile:-}" ]] && rm -f "$tmpfile"' RETURN
 
-  local http_code
+  local http_code curl_rc=0
   http_code=$(curl -s -o "$tmpfile" -w '%{http_code}' \
     -X POST \
     --connect-timeout "$(http_setting "${HTTP_CONNECT_TIMEOUT:-}" 10)" \
     --max-time "$(http_setting "${HTTP_TIMEOUT:-}" 120)" \
     -H "Content-Type: application/json" \
     -d "$payload" \
-    "$webhook_url") || {
-    log_error "Failed to reach webhook URL: ${webhook_url}"
+    --config <(curl_config_entry url "$webhook_url")) || curl_rc=$?
+  if [[ "$curl_rc" -ne 0 ]]; then
+    # Name no part of the URL: it is a credential, and in a malformed one even
+    # the "host" may be a piece of the secret.
+    log_error "Failed to reach the webhook URL (curl exit ${curl_rc})"
     return 1
-  }
+  fi
 
   if [[ "$http_code" -ge 400 ]]; then
     log_error "Webhook returned HTTP ${http_code}: $(cat "$tmpfile")"

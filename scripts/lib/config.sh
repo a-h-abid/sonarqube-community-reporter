@@ -66,20 +66,22 @@ is_allowed_key() {
 }
 
 # ---------------------------------------------------------------------------
-# sanitize_value <value>
+# sanitize_value <value> [key]
 #   Basic sanitization for config values. Removes potentially dangerous
 #   shell metacharacters. Returns the sanitized value or exits on suspicious
-#   patterns.
+#   patterns. Warnings name only the key: the value may be a token or a
+#   webhook URL.
 # ---------------------------------------------------------------------------
 sanitize_value() {
   local value="$1"
+  local key="${2:-}"
 
   # Check for suspicious patterns that could indicate command injection
   # Use case statement for clearer pattern matching
   # shellcheck disable=SC2016
   case "$value" in
     *'$('*|*'`'*|*';'*|*'|'*|*'&&'*)
-      log_warn "Suspicious pattern detected in config value: ${value}"
+      log_warn "Suspicious pattern detected in config value${key:+ for ${key}}"
       log_warn "Value contains shell metacharacters that could be dangerous"
       ;;
   esac
@@ -129,7 +131,7 @@ set_config_var() {
 
   if [[ -n "$value" ]]; then
     local sanitized_value
-    sanitized_value=$(sanitize_value "$value")
+    sanitized_value=$(sanitize_value "$value" "$key")
 
     export "${key}=${sanitized_value}"
     _CONFIG_SET_VARS="${_CONFIG_SET_VARS} ${key}"

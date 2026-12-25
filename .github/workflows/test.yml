@@ -142,3 +142,14 @@ jobs:
             find out -name "*.${ext}" -size +0 | grep -q . \
               || { echo "::error::no ${ext} report was generated"; exit 1; }
           done
+
+      - name: Verify a mounted config file is applied
+        if: ${{ !cancelled() }}
+        run: |
+          printf 'report:\n  formats: md\n' > config.yml
+          docker run --rm \
+            -v "$PWD/tests/fixtures":/fixtures:ro \
+            -v "$PWD/config.yml":/opt/sonar-report/.sonar-report.yml:ro \
+            sonar-report-tool --dry-run /fixtures/report_data.json 2>&1 \
+            | tee config.log
+          grep -q 'Formats: *md$' config.log

@@ -22,7 +22,8 @@ Options:
   --html-template PATH   Custom HTML template file instead of the bundled
                          default; affects HTML and the derived PDF.
                                                     (env: HTML_TEMPLATE)
-  --wait                 Wait for analysis to complete
+  --wait                 Wait for analysis to complete (in portfolio mode: of
+                         every project; --poll-timeout applies to each)
   --no-wait              Skip analysis polling (default)
   --poll-interval SECS   Seconds between polls      (env: POLL_INTERVAL)
   --poll-timeout SECS    Max wait time in seconds   (env: POLL_TIMEOUT)
@@ -129,6 +130,9 @@ A config file value replaces a built-in default (for example
 `options.fail_on_gate: true`); it is only ignored when the same setting is
 present in the environment or on the command line.
 
+A `.env` file in the project root counts as environment, but it only fills in
+variables that are not already set to a non-empty value.
+
 **On/off settings** (`FAIL_ON_GATE`, `FAIL_ON_REGRESSION`, `WAIT_FOR_ANALYSIS`,
 `SONAR_CLOUD`, `INCLUDE_CODE_SNIPPETS`, `INCLUDE_QUALITY_PROFILES`,
 `INCLUDE_QUALITY_GATE_NAME`) accept `true`/`yes`/`1`/`on` and
@@ -164,10 +168,16 @@ Mount your config file into the container:
 
 ```bash
 docker run --rm \
-  -v $(pwd)/.sonar-report.yml:/app/.sonar-report.yml \
+  -v $(pwd)/.sonar-report.yml:/opt/sonar-report/.sonar-report.yml \
   -v $(pwd)/reports:/reports \
   sonar-report-tool
 ```
+
+The image sets `REPORT_OUTPUT_DIR=/reports`, so `report.output_dir` in the config
+file has no effect there. Mount your output directory at `/reports` instead.
+
+`docker-compose.yml` passes its own values for the URL, formats, polling and HTTP
+settings, and these also win over a config file.
 
 ## SonarCloud Support
 
@@ -584,6 +594,9 @@ The payload is a standard `{"text": "..."}` JSON body compatible with both Slack
 - List of generated file names
 
 The webhook is also configurable via the `NOTIFY_WEBHOOK` environment variable.
+
+For a portfolio report the message shows the totals across all projects, how many
+quality gates failed, and the names of the failed projects (at most 10).
 
 ## Using Docker
 

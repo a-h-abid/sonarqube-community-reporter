@@ -195,5 +195,76 @@ teardown() {
   export -f curl
   run send_webhook_notification "https://hooks.example.com/test" "$_REPORT_DATA_FILE"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Failed to reach webhook URL"* ]]
+  [[ "$output" == *"Failed to reach the webhook URL (curl exit 7)"* ]]
+}
+
+@test "send_webhook_notification: keeps the webhook URL out of curl's arguments" {
+  export _ARGS_FILE="${BATS_TEST_TMPDIR}/args" _CFG_FILE="${BATS_TEST_TMPDIR}/cfg"
+  curl() {
+    printf '%s\n' "$@" > "$_ARGS_FILE"
+    while [[ $# -gt 0 ]]; do
+      [[ "$1" == "--config" ]] && cat "$2" > "$_CFG_FILE"
+      shift
+    done
+    printf '200'
+  }
+  export -f curl
+  run send_webhook_notification "https://hooks.example.com/T1/s3cret" "$_REPORT_DATA_FILE"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$_ARGS_FILE")" != *"s3cret"* ]]
+  [ "$(cat "$_CFG_FILE")" = 'url = "https://hooks.example.com/T1/s3cret"' ]
+}
+
+@test "send_webhook_notification: a failure logs no part of the webhook URL" {
+  curl() { return 7; }
+  export -f curl
+  local url
+  for url in "https://user:pw@hooks.example.com/T1/s3cret?k=v" \
+             "https://user:s3cret/part@hooks.example.com/T1" "s3cret"; do
+    run send_webhook_notification "$url" "$_REPORT_DATA_FILE"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Failed to reach the webhook URL (curl exit 7)"* ]]
+    [[ "$output" != *"s3cret"* && "$output" != *"user:"* ]]
+  done
+}
+
+@test "send_webhook_notification: a portfolio report sends its totals and failed projects" {
+  run send_webhook_notification "https://hooks.example.com/test" \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" "/tmp/portfolio_1.html"
+  [ "$status" -eq 0 ]
+  local text
+  text=$(jq -r '.text' "$_PAYLOAD_FILE")
+  [[ "$text" == *"Portfolio Report — 2 projects"* ]]
+  [[ "$text" == *"❌ Quality Gates: *1 failed*, 1 passed"* ]]
+  [[ "$text" == *"Failed: Project A"$'\n'* ]]
+  [[ "$text" == *"Bugs: *11*"*"Total Issues: *136*"* ]]
+  [[ "$text" == *"Generated: portfolio_1.html"* ]]
+  [[ "$text" != *"null"* && "$text" != *"UNKNOWN"* ]]
+}
+
+@test "send_webhook_notification: portfolio emoji follows the gates and long failure lists are cut" {
+  local file="${BATS_TEST_TMPDIR}/p.json"
+  jq '.portfolio.totals += {gatesFailed: 0, gatesPassed: 2} | .portfolio.worstOffenders[].gateStatus = "OK"' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"✅ Quality Gates: *0 failed*, 2 passed"$'\n'"Bugs"* ]]
+
+  jq '.portfolio.totals += {gatesFailed: 0, gatesOther: 1} | .portfolio.worstOffenders[].gateStatus = "OK"' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"⚠️ Quality Gates: *0 failed*, 1 passed, 1 unknown"* ]]
+
+  jq '.portfolio.worstOffenders = [range(12) | {projectName: "P\(.)", gateStatus: "ERROR"}]' \
+    "${REPO_ROOT}/tests/fixtures/portfolio_data.json" > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [[ "$(jq -r '.text' "$_PAYLOAD_FILE")" == *"Failed: P0, "*"P9 and 2 more"* ]]
+}
+
+@test "send_webhook_notification: malformed portfolio data fails without posting" {
+  local file="${BATS_TEST_TMPDIR}/p.json"
+  echo '{"metadata":{"reportType":"portfolio"},"portfolio":"x"}' > "$file"
+  run send_webhook_notification "https://hooks.example.com/test" "$file"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Failed to build the webhook payload"* ]]
+  [ ! -s "$_PAYLOAD_FILE" ]
 }

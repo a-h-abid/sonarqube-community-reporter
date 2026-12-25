@@ -35,9 +35,10 @@ _METRICS_MAX_PAGES=20
 #   Output: JSON object with status and conditions.
 # ---------------------------------------------------------------------------
 fetch_quality_gate() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
   local branch_param=""
-  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
+  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=$(uri_encode "$SONAR_BRANCH")"
 
   local response
   response=$(sonar_api_get "qualitygates/project_status?projectKey=${project_key}${branch_param}") || return 1
@@ -66,7 +67,8 @@ fetch_quality_gate() {
 #   and is project-level (no branch parameter).
 # ---------------------------------------------------------------------------
 fetch_quality_gate_name() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
 
   local response
   response=$(sonar_api_get "qualitygates/get_by_project?project=${project_key}") || return 1
@@ -82,7 +84,8 @@ fetch_quality_gate_name() {
 #   project-level (no branch parameter).
 # ---------------------------------------------------------------------------
 fetch_quality_profiles() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
 
   local response
   response=$(sonar_api_get "qualityprofiles/search?project=${project_key}") || return 1
@@ -103,18 +106,20 @@ fetch_quality_profiles() {
 #   Output: JSON object with metric key-value pairs.
 # ---------------------------------------------------------------------------
 fetch_measures() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
   local branch_param=""
-  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
+  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=$(uri_encode "$SONAR_BRANCH")"
 
   local response
   response=$(sonar_api_get "measures/component?component=${project_key}&metricKeys=${METRIC_KEYS}${branch_param}") || return 1
 
-  # Transform into a convenient key-value map
+  # Transform into a convenient key-value map. SonarQube puts the value of
+  # new_* metrics under .period (older versions: .periods), not in .value.
   # kcov-skip-start
   echo "$response" | jq '{
     measures: (
-      [.component.measures[]? | {(.metric): .value}] | add // {}
+      [.component.measures[]? | {(.metric): (.value // .period.value // .periods[0].value)}] | add // {}
     ),
     componentName: .component.name,
     componentKey: .component.key,
@@ -129,9 +134,10 @@ fetch_measures() {
 #   Output: JSON object with counts by type and severity.
 # ---------------------------------------------------------------------------
 fetch_issues_summary() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
   local branch_param=""
-  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
+  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=$(uri_encode "$SONAR_BRANCH")"
 
   local response
   response=$(sonar_api_get "issues/search?componentKeys=${project_key}&issueStatuses=OPEN,CONFIRMED&facets=types,severities&ps=1${branch_param}") || return 1
@@ -156,7 +162,9 @@ fetch_issues_summary() {
 #   ignore the name they do not know, so sending both works on every version.
 # ---------------------------------------------------------------------------
 _hotspots_project_param() {
-  printf 'project=%s&projectKey=%s' "$1" "$1"
+  local key_enc
+  key_enc=$(uri_encode "$1")
+  printf 'project=%s&projectKey=%s' "$key_enc" "$key_enc"
 }
 
 # ---------------------------------------------------------------------------
@@ -168,7 +176,7 @@ fetch_hotspots_summary() {
   local project_param
   project_param=$(_hotspots_project_param "${SONAR_PROJECT_KEY}")
   local branch_param=""
-  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
+  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=$(uri_encode "$SONAR_BRANCH")"
 
   # Fetch TO_REVIEW hotspots count
   local to_review_response
@@ -201,10 +209,11 @@ fetch_hotspots_summary() {
 #   Output: JSON array of issue objects.
 # ---------------------------------------------------------------------------
 fetch_all_issues() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
 
   local params=("componentKeys=${project_key}" "issueStatuses=OPEN,CONFIRMED" "s=SEVERITY" "asc=false")
-  [[ -n "${SONAR_BRANCH:-}" ]] && params+=("branch=${SONAR_BRANCH}")
+  [[ -n "${SONAR_BRANCH:-}" ]] && params+=("branch=$(uri_encode "$SONAR_BRANCH")")
 
   local all_issues
   all_issues=$(sonar_api_paginated "issues/search" ".issues" "$_METRICS_MAX_PAGES" "${params[@]}") || return 1
@@ -260,7 +269,7 @@ fetch_all_issues() {
 fetch_all_hotspots() {
   local base_params
   base_params=("$(_hotspots_project_param "${SONAR_PROJECT_KEY}")")
-  [[ -n "${SONAR_BRANCH:-}" ]] && base_params+=("branch=${SONAR_BRANCH}")
+  [[ -n "${SONAR_BRANCH:-}" ]] && base_params+=("branch=$(uri_encode "$SONAR_BRANCH")")
 
   local to_review_params=("${base_params[@]}" "status=TO_REVIEW")
   local reviewed_params=("${base_params[@]}" "status=REVIEWED")
@@ -312,9 +321,10 @@ fetch_all_hotspots() {
 #   Output: ISO-8601 timestamp string, or empty when unavailable.
 # ---------------------------------------------------------------------------
 fetch_last_analysis_date() {
-  local project_key="${SONAR_PROJECT_KEY}"
+  local project_key
+  project_key=$(uri_encode "$SONAR_PROJECT_KEY")
   local branch_param=""
-  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=${SONAR_BRANCH}"
+  [[ -n "${SONAR_BRANCH:-}" ]] && branch_param="&branch=$(uri_encode "$SONAR_BRANCH")"
 
   local response
   response=$(sonar_api_get "project_analyses/search?project=${project_key}&ps=1${branch_param}") || return 1

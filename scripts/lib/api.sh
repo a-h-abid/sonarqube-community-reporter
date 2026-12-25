@@ -222,6 +222,32 @@ http_retry_wait() {
 }
 
 # ---------------------------------------------------------------------------
+# uri_encode <value>
+#   Percent-encodes a value for use in a query string. Every value that is not
+#   a fixed literal needs it: in "feature/#12-a&b" a raw "#" would cut the
+#   request short, and a raw "&" would start a new parameter.
+# ---------------------------------------------------------------------------
+uri_encode() {
+  printf '%s' "$1" | jq -sRr @uri
+}
+
+# ---------------------------------------------------------------------------
+# curl_config_entry <option> <value>
+#   Prints one line of curl config, for `curl --config <(curl_config_entry …)`.
+#   Use it for secrets: anything on curl's command line is visible to every
+#   user of the machine through `ps`. The value is quoted and escaped, so it
+#   cannot add options of its own.
+# ---------------------------------------------------------------------------
+curl_config_entry() {
+  local value="$2"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//$'\n'/\\n}"
+  value="${value//$'\r'/\\r}"
+  printf '%s = "%s"\n' "$1" "$value"
+}
+
+# ---------------------------------------------------------------------------
 # run_parallel <max_jobs> <out_dir> <func> [item...]
 #   Runs "<func> <item>" for every item in background subshells, at most
 #   <max_jobs> at a time. Job N (0-based, in item order) writes its stdout to
@@ -285,7 +311,7 @@ sonar_api_get() {
   # already contains organization= (prevents duplicate parameters).
   if [[ -n "${SONAR_ORGANIZATION:-}" ]] && [[ "$endpoint" != *"organization="* ]]; then
     local org_encoded
-    org_encoded=$(printf '%s' "${SONAR_ORGANIZATION}" | jq -sRr @uri)
+    org_encoded=$(uri_encode "$SONAR_ORGANIZATION")
     if [[ "$endpoint" == *"?"* ]]; then
       endpoint="${endpoint}&organization=${org_encoded}"
     else
@@ -316,7 +342,7 @@ sonar_api_get() {
     : > "$tmpfile"
     http_code=$(curl -s -o "$tmpfile" -D "${tmpfile}.hdr" -w '%{http_code}' \
       --connect-timeout "$connect_timeout" --max-time "$max_time" \
-      -H "Authorization: Bearer ${SONAR_TOKEN}" \
+      --config <(curl_config_entry header "Authorization: Bearer ${SONAR_TOKEN}") \
       "$@" \
       "$url") || curl_rc=$?
     [[ "$http_code" =~ ^[0-9]+$ ]] || http_code=0
@@ -365,7 +391,8 @@ SONAR_API_PAGE_SIZE=500
 #
 #   jq_items_path  — jq expression to extract the items array, e.g. ".issues"
 #   max_pages      — safety limit (0 = unlimited)
-#   extra_params   — additional query params, e.g. "types=BUG" "ps=500"
+#   extra_params   — additional query params, e.g. "types=BUG" "ps=500";
+#                    the caller encodes the values (see uri_encode)
 # ---------------------------------------------------------------------------
 sonar_api_paginated() {
   local endpoint="$1"
