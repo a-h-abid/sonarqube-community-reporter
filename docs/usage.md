@@ -369,6 +369,8 @@ When a list is cut off, the reports say so:
 | JSON | `metadata.truncation.issues` / `.hotspots`, each with `fetched` and `total` |
 | SARIF | The run's `truncation` property |
 
+Issues raised in the new code period are fetched separately (up to 10,000 of their own) and always added to the list, so the cap does not hide them.
+
 Display filters only see the fetched issues, and `--compare-with` can miscount new and fixed issues when either report's list was truncated; the note says so in both cases. Custom HTML templates show the notes through `{{FILTERS_NOTE}}` and `{{HOTSPOTS_TABLE}}`. Report JSON saved before this was added carries no truncation record, so replaying it with `--dry-run` shows no note.
 
 ## Portfolio / Multi-Project Aggregation
@@ -501,7 +503,7 @@ Deltas are rendered as `↑` (increase), `↓` (decrease), `→` (unchanged), an
 
 Issues that are new since the baseline are tagged `newSinceBaseline: true` in the report data and marked **NEW SINCE BASELINE** in the HTML/PDF and Markdown issue lists (and in the `New Since Baseline` column of the CSV/XLSX/ODS issues sheet), so the "New Issues" count can be traced to the individual issues.
 
-Independently of `--compare-with`, every issue raised in SonarQube's new code period (the issues behind the `new_violations` / New Code Period counts) is tagged `newCode: true` and marked **NEW CODE** in the same lists (`New Code` column in spreadsheets). If the new code lookup fails, the run continues without the tag.
+Independently of `--compare-with`, every issue raised in SonarQube's new code period (the issues behind the `new_violations` / New Code Period counts) is tagged `newCode: true` and marked **NEW CODE** in the same lists (`New Code` column in spreadsheets). Security hotspots are tagged the same way in the hotspot lists. They are not part of `new_violations`, but recent SonarQube 26 versions report the same findings as regular issues. If a new code lookup fails, the run continues without the tag for that list.
 
 `--fail-on-regression` (env: `FAIL_ON_REGRESSION`, YAML: `options.fail_on_regression`) exits `1` when any tracked metric worsened or the quality gate turned to `ERROR`. It is independent of `--fail-on-gate`, which only looks at the current gate status; either one failing exits `1`. Without `--compare-with` the flag warns and has no effect.
 

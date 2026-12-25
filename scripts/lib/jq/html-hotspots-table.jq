@@ -65,6 +65,7 @@
         (if (.value.status == "REVIEWED" and ((.value.resolution // "") != ""))
          then " <span class=\"resolution-badge resolution-" + (.value.resolution | tostring | ascii_downcase | css_token) + "\">" + (.value.resolution | escape_html) + "</span>"
          else "" end) +
+        (if .value.newCode == true then "<span class=\"new-badge\" title=\"Raised in the new code period\">NEW CODE</span>" else "" end) +
         "</td>" +
         "<td>" + ((.value.vulnerabilityProbability // "N/A") | escape_html) + "</td>" +
         "<td class=\"hotspot-component\" title=\"" + ($component | escape_attr) + "\"><span class=\"hotspot-component-path\">" + ($component | component_path | escape_html) + "</span></td>" +
